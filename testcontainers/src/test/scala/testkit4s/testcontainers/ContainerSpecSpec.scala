@@ -1,0 +1,119 @@
+package testkit4s.testcontainers
+
+import scala.concurrent.duration.*
+
+import org.scalatest.wordspec.AnyWordSpec
+import org.scalatest.matchers.should.Matchers
+
+import testkit4s.testcontainers.internal.Containers
+
+import scala.jdk.CollectionConverters.given
+
+final class ContainerSpecSpec extends AnyWordSpec, Matchers:
+
+  "A container" should {
+
+    "carry the ports, environment, command and a label naming its service" in {
+      val spec = ContainerSpec("nginx:1.29").withPorts(80, 443).withEnv("MODE" -> "test").withCommand("nginx", "-g", "daemon off;")
+      val box  = Containers.configured("web", spec)
+
+      box.getExposedPorts.asScala.toList.map(_.intValue) shouldBe List(80, 443)
+      box.getEnvMap.asScala.toMap shouldBe Map("MODE" -> "test")
+      box.getCommandParts.toList shouldBe List("nginx", "-g", "daemon off;")
+      box.getLabels.asScala.get("testkit4s.service") shouldBe Some("web")
+    }
+
+    "fail with the service's name and a way out when Docker is not reachable" in {
+      val failure = the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", available = false)
+
+      failure.getMessage shouldBe "mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on"
+      noException should be thrownBy Containers.requireDocker("mongo", available = true)
+    }
+
+    "keep the image's own command when the spec names none" in {
+      Containers.configured("web", ContainerSpec("nginx:1.29")).getCommandParts shouldBe empty
+    }
+  }
+
+  "A container that did not start" should {
+
+    "say what Testcontainers found, not the wrappers it reports it in" in {
+      val found   = IllegalStateException("Timed out waiting for log output matching '.*ready.*'")
+      val wrapped = RuntimeException(
+        "Container startup failed for image mongo:8.2",
+        RuntimeException("Retry limit hit with exception", RuntimeException("Could not create/start container", found))
+      )
+
+      Containers.reason("mongo:8.2", wrapped, None) shouldBe "mongo:8.2 did not start: Timed out waiting for log output matching '.*ready.*'"
+    }
+
+    "say why an image could not be pulled, without the line end Docker adds to its answer" in {
+      val denied  = RuntimeException("Status 404: pull access denied for acme/orders\n")
+      val wrapped = RuntimeException(
+        "Container startup failed for image acme/orders:1",
+        RuntimeException("Can't get Docker image: RemoteDockerImage(imageName=acme/orders:1)", denied)
+      )
+
+      Containers.reason("acme/orders:1", wrapped, None) shouldBe "acme/orders:1 did not start: Status 404: pull access denied for acme/orders"
+    }
+
+    "show the container's last lines, which Testcontainers only logs" in {
+      val logs = (1 to 30).map(line => s"line $line").mkString("\n", "\n\n", "\n")
+
+      val reason = Containers.reason("mongo:8.2", IllegalStateException("Container did not start correctly."), Some(logs))
+
+      reason should startWith("mongo:8.2 did not start: Container did not start correctly.\nThe container's last lines:\n  line 11\n  line 12\n")
+      reason should endWith("\n  line 30")
+      reason.linesIterator.size shouldBe 22
+    }
+
+    "say so when the container logged nothing" in {
+      Containers.reason("mongo:8.2", IllegalStateException("Container did not start correctly."), Some("\n")) shouldBe
+        "mongo:8.2 did not start: Container did not start correctly.\nThe container logged nothing."
+    }
+
+    "fall back to the kind of failure when nothing in it has a message" in {
+      Containers.reason("mongo:8.2", IllegalStateException(), None) shouldBe "mongo:8.2 did not start: java.lang.IllegalStateException"
+    }
+
+    "fall back to the innermost wrapper when every message is a wrapper" in {
+      val wrapped = RuntimeException("Container startup failed for image mongo:8.2", RuntimeException("Could not create/start container"))
+
+      Containers.reason("mongo:8.2", wrapped, None) shouldBe "mongo:8.2 did not start: Could not create/start container"
+    }
+  }
+
+  "A ready-made service" should {
+
+    "start mongo as a replica set only when asked, with the set's name on the command line" in {
+      MongoContainer.default.spec.command shouldBe empty
+      MongoContainer.singleNodeReplicaSet.spec.command shouldBe List("--replSet", "rs0", "--bind_ip_all")
+      MongoContainer.default.name shouldBe "mongo"
+      MongoContainer.singleNodeReplicaSet.name shouldBe "mongo replica set rs0"
+    }
+
+    "share a container only between services described the same way" in {
+      MongoContainer.default.key shouldBe MongoContainer().key
+      MongoContainer.default.key should not be MongoContainer.singleNodeReplicaSet.key
+      MongoContainer.default.key should not be MongoContainer.default.withImage("mongo:7.0").key
+      ValkeyContainer.default.key should not be ValkeyContainer(startupTimeout = 5.minutes).key
+    }
+
+    "skip ClickHouse's user setup, so the default user connects from outside without a password" in {
+      ClickHouseContainer.default.spec.env shouldBe Map("CLICKHOUSE_SKIP_USER_SETUP" -> "1")
+      ClickHouseContainer.default.spec.readiness shouldBe Readiness.Http(8123, "/ping")
+    }
+  }
+
+  "A Valkey address" should {
+
+    "be read from a redis URI, with the default port when the URI names none" in {
+      Valkey.fromUri("redis://localhost:16379") shouldBe Valkey("localhost", 16379)
+      Valkey.fromUri("redis://cache.internal") shouldBe Valkey("cache.internal", 6379)
+      Valkey("localhost", 16379).uri shouldBe "redis://localhost:16379"
+    }
+
+    "refuse a URI that names no host" in {
+      an[IllegalArgumentException] should be thrownBy Valkey.fromUri("localhost:6379")
+    }
+  }

@@ -1,0 +1,139 @@
+# Failures
+
+[← back to the guides](README.md)
+
+What a service that cannot start looks like, and how each test framework reports it.
+
+* [Never a skip](#never-a-skip)
+* [Reading the message](#reading-the-message)
+* [How each framework reports it](#how-each-framework-reports-it)
+* [Catching it in your own code](#catching-it-in-your-own-code)
+* [A value read too early](#a-value-read-too-early)
+
+## Never a skip
+
+A suite that cannot get its service fails. It is not canceled, ignored or assumed away, and `sbt test` exits
+non-zero. A canceled test looks fine in a summary line, and a group of them can stop running for months before
+anyone counts.
+
+## Reading the message
+
+Every failure to start is a `ServiceUnavailable`. Its message is `<service> is unavailable: <reason>`, and
+`service` and `reason` are fields.
+
+**Docker is not there.**
+
+```text
+mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on
+```
+
+**The image cannot be pulled.** The reason is the registry's answer.
+
+```text
+mongo is unavailable: mongo:8.22 did not start: Status 404: {"message":"failed to resolve reference \"docker.io/library/mongo:8.22\": docker.io/library/mongo:8.22: not found"}
+```
+
+**The container exited.** The reason has the exit code, and the container's last lines follow. This is reported as
+soon as the container is gone, not when the startup timeout ends.
+
+```text
+orders-db is unavailable: postgres:18-alpine did not start: Wait strategy failed. Container exited with code 1
+The container's last lines:
+  Error: Database is uninitialized and superuser password is not specified.
+         You must specify POSTGRES_PASSWORD to a non-empty value for the
+         superuser. For example, "-e POSTGRES_PASSWORD=password" on "docker run".
+```
+
+**The container never got ready.** The reason says what was waited for. The last lines usually show how far the
+service got. A pattern that the service never logs is the common cause.
+
+```text
+cache is unavailable: valkey/valkey:8.1.10-alpine did not start: Timed out waiting for log output matching '.*Ready to accept connection\..*'
+The container's last lines:
+  7:M 19 Dec 2026 14:18:09.063 * Running mode=standalone, port=6379.
+  7:M 19 Dec 2026 14:18:09.063 * Server initialized
+  7:M 19 Dec 2026 14:18:09.063 * Ready to accept connections tcp
+```
+
+At most the last 20 lines are shown. A container that logged nothing says so.
+
+**The service's own setup failed.** `MongoContainer.singleNodeReplicaSet` reports `rs.initiate failed: ...` or
+`no primary was elected within 2 minutes`. An exception from the function of a `ContainerService` reaches the suite
+as it was thrown.
+
+**An address from the environment cannot be read.**
+
+```text
+valkey is unavailable: CACHE_URI does not name a usable valkey: requirement failed: cache.internal names no host
+```
+
+When the service was built with `orExternal`, a failure to start ends with the way out:
+
+```text
+mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on
+Or set ORDERS_MONGO_URI to use one that is already running.
+```
+
+The exception that Testcontainers threw is the cause of the `ServiceUnavailable`, with its whole chain. A container
+that failed to start is removed. Nothing is left running.
+
+## How each framework reports it
+
+| framework | a suite whose service cannot start |
+| --- | --- |
+| `scalatest` | is aborted. None of its tests is canceled, ignored or passed |
+| `munit` | has one failure, in `beforeAll`. None of its tests runs |
+| `weaver` | reports one error with the reason |
+| `zio-test` with `ServiceSpec` | stops the `zio-test` run with the reason |
+| `zio-test` with `provideLayerShared` | fails the tests of that spec |
+
+All of them make `sbt test` fail.
+
+`zio-test` differs because of how it runs. Its sbt runner builds the bootstrap layer of every spec before it runs
+the first test, so a bootstrap layer that fails is an error of the run and not of one spec. `ServiceSpec` puts the
+service in the bootstrap layer. If one broken service should fail only its own spec, provide the layer inside the
+spec instead:
+
+```scala
+import zio.ZIO
+import zio.test.*
+
+import testkit4s.runtime.zio.layer
+import testkit4s.testcontainers.{Mongo, MongoContainer}
+
+object OrdersSpec extends ZIOSpecDefault:
+
+  def spec =
+    test("orders are kept") {
+      ZIO.service[Mongo].map(mongo => assertTrue(mongo.uri.nonEmpty))
+    }.provideLayerShared(MongoContainer.default.layer())
+```
+
+The container is shared either way. The registry does that, not the layer.
+
+In `ServiceSuite`, services start in the order they were declared. When one fails, the ones before it are released
+before the suite aborts.
+
+## Catching it in your own code
+
+In the runtime modules the failure arrives where that runtime keeps errors:
+
+| runtime | where `ServiceUnavailable` arrives |
+| --- | --- |
+| `cats-effect` | raised in `F` |
+| `ZIO` | the typed error of `ZIO[Scope, ServiceUnavailable, A]` |
+| `Kyo` | `Abort[ServiceUnavailable]` |
+| `rapid` | a failed `Task` |
+
+Catch it to add context. Do not catch it to cancel the test.
+
+## A value read too early
+
+`ServiceSuite` and `ServiceFixture` start their services in `beforeAll`. Reading one while the suite is being built
+is a mistake in the test, and fails with an `IllegalStateException`:
+
+```text
+mongo is read before the suite started it; read it inside a test, not while the suite is built
+```
+
+Read the value inside a test, or in a `lazy val`.

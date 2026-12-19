@@ -1,0 +1,135 @@
+package testkit4s.testcontainers.internal
+
+import java.time.Duration
+import java.util.concurrent.{CompletableFuture, ExecutionException, TimeUnit, TimeoutException}
+
+import scala.util.control.NonFatal
+
+import org.testcontainers.DockerClientFactory
+import org.testcontainers.utility.DockerImageName
+import org.testcontainers.containers.{ContainerLaunchException, GenericContainer}
+import org.testcontainers.containers.wait.strategy.{Wait, WaitStrategy, WaitStrategyTarget}
+
+import testkit4s.{Running, ServiceUnavailable}
+import testkit4s.testcontainers.{ContainerSpec, Exec, Readiness, StartedContainer}
+
+import scala.jdk.CollectionConverters.given
+
+private[testcontainers] object Containers:
+
+  private val Wrappers = List("Container startup failed", "Retry limit hit", "Could not create/start container", "Can't get Docker image", "Timeout waiting for result")
+  private val LogLines = 20
+  private val ExitPoll = Duration.ofMillis(250)
+
+  final class Box(image: DockerImageName) extends GenericContainer[Box](image):
+
+    @volatile private var ready                     = false
+    @volatile private var lastWords: Option[String] = None
+
+    def markReady(): Unit = ready = true
+
+    def logsOfFailure: Option[String] = lastWords
+
+    override def stop(): Unit =
+      if !ready && getContainerId != null
+      then
+        lastWords =
+          try Some(getLogs)
+          catch case NonFatal(_) => None
+      super.stop()
+
+  final class WhileRunning(ready: WaitStrategy) extends WaitStrategy:
+
+    def withStartupTimeout(timeout: Duration): WaitStrategy = WhileRunning(ready.withStartupTimeout(timeout))
+
+    def waitUntilReady(target: WaitStrategyTarget): Unit =
+      val outcome         = CompletableFuture[Unit]()
+      val waits: Runnable = () =>
+        try
+          ready.waitUntilReady(target)
+          outcome.complete(()): Unit
+        catch case failure: Throwable => outcome.completeExceptionally(failure): Unit
+      val waiting         = Thread(waits, "testkit4s-readiness")
+      waiting.setDaemon(true)
+      waiting.start()
+      var gone            = 0
+      while !settled(outcome) do
+        gone = if target.isRunning then 0 else gone + 1
+        if gone == 2 && !outcome.isDone
+        then
+          waiting.interrupt()
+          throw ContainerLaunchException("The container exited before it was ready")
+    end waitUntilReady
+
+    private def settled(outcome: CompletableFuture[Unit]): Boolean =
+      try
+        outcome.get(ExitPoll.toMillis, TimeUnit.MILLISECONDS)
+        true
+      catch
+        case _: TimeoutException         => false
+        case failure: ExecutionException => throw failure.getCause
+
+  end WhileRunning
+
+  def start[A](service: String, spec: ContainerSpec)(prepare: StartedContainer => A): Running[A] =
+    requireDocker(service, dockerAvailable)
+    val box   = configured(service, spec)
+    try box.start()
+    catch
+      case NonFatal(failure) =>
+        box.stop()
+        throw ServiceUnavailable(service, reason(spec.image, failure, box.logsOfFailure), Some(failure))
+    box.markReady()
+    val value =
+      try prepare(started(box))
+      catch
+        case failure: Throwable =>
+          box.stop()
+          throw failure
+    Running(value)(box.stop())
+  end start
+
+  def reason(image: String, failure: Throwable, logs: Option[String]): String =
+    val messages = Iterator.iterate(failure)(_.getCause).takeWhile(_ != null).take(16).flatMap(cause => Option(cause.getMessage)).toList
+    val why      = messages.find(message => !Wrappers.exists(message.startsWith)).orElse(messages.lastOption).getOrElse(failure.getClass.getName)
+    val said     = logs.map(_.linesIterator.map(_.stripTrailing).filter(_.nonEmpty).toList.takeRight(LogLines))
+    val shown    = said match
+      case None        => ""
+      case Some(Nil)   => "\nThe container logged nothing."
+      case Some(lines) => lines.mkString("\nThe container's last lines:\n  ", "\n  ", "")
+    s"$image did not start: ${why.strip}$shown"
+
+  def configured(service: String, spec: ContainerSpec): Box =
+    val box = Box(DockerImageName.parse(spec.image))
+    box.withExposedPorts(spec.ports.map(Integer.valueOf)*): Unit
+    box.withEnv(spec.env.asJava): Unit
+    box.withLabels(Map("testkit4s.service" -> service).asJava): Unit
+    if spec.command.nonEmpty
+    then box.withCommand(spec.command*): Unit
+    box.waitingFor(WhileRunning(waitStrategy(spec.readiness)).withStartupTimeout(Duration.ofMillis(spec.startupTimeout.toMillis))): Unit
+    box
+
+  def waitStrategy(readiness: Readiness): WaitStrategy =
+    readiness match
+      case Readiness.Ports                    => Wait.forListeningPort()
+      case Readiness.LogLine(pattern, times)  => Wait.forLogMessage(pattern, times)
+      case Readiness.Http(port, path, status) => Wait.forHttp(path).forPort(port).forStatusCode(status)
+      case Readiness.Command(shell)           => Wait.forSuccessfulCommand(shell)
+
+  def dockerAvailable: Boolean =
+    try DockerClientFactory.instance().isDockerAvailable
+    catch case _: Throwable => false
+
+  def requireDocker(service: String, available: => Boolean): Unit =
+    if !available
+    then throw ServiceUnavailable(service, "Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on")
+
+  private def started(box: Box): StartedContainer =
+    new StartedContainer:
+      def id: String                   = box.getContainerId
+      def host: String                 = box.getHost
+      def port(exposed: Int): Int      = box.getMappedPort(exposed)
+      def logs: String                 = box.getLogs
+      def exec(command: String*): Exec =
+        val result = box.execInContainer(command*)
+        Exec(result.getExitCode, result.getStdout, result.getStderr)

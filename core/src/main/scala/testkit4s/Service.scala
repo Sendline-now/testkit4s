@@ -1,0 +1,69 @@
+package testkit4s
+
+import testkit4s.internal.Registry
+
+trait Service[+A]:
+  def name: String
+  def key: ServiceKey = ServiceKey(name)
+  def start(): Running[A]
+
+  private[testkit4s] def acquireIn(registry: Registry, lifetime: Lifetime): Lease[A] = registry.hold(this, lifetime)
+
+object Service:
+
+  def apply[A](serviceName: String, serviceKey: String)(starting: => Running[A]): Service[A] =
+    new Service[A]:
+      val name: String             = serviceName
+      override val key: ServiceKey = ServiceKey(serviceKey)
+      def start(): Running[A]      = starting
+
+  extension [A](service: Service[A])
+
+    def map[B](f: A => B): Service[B] = Mapped(service, f)
+
+    def orExternal(variable: String, environment: Environment = Environment.system)(read: String => A): Service[A] =
+      External(service, variable, environment, read)
+
+    def acquire(lifetime: Lifetime = Lifetime.Run): Lease[A] = Services.acquire(service, lifetime)
+
+  private final class Mapped[A, B](source: Service[A], f: A => B) extends Service[B]:
+    def name: String             = source.name
+    override def key: ServiceKey = source.key
+
+    def start(): Running[B] =
+      val running = source.start()
+      val mapped  =
+        try f(running.value)
+        catch
+          case failure: Throwable =>
+            running.stop()
+            throw failure
+      Running(mapped)(running.stop())
+
+    override private[testkit4s] def acquireIn(registry: Registry, lifetime: Lifetime): Lease[B] = source.acquireIn(registry, lifetime).map(f)
+
+  private final class External[A](fallback: Service[A], variable: String, environment: Environment, read: String => A) extends Service[A]:
+    def name: String             = fallback.name
+    override def key: ServiceKey = fallback.key
+
+    def start(): Running[A] =
+      environment.get(variable) match
+        case Some(value) => Running(readValue(value))(())
+        case None        => fallback.start()
+
+    override private[testkit4s] def acquireIn(registry: Registry, lifetime: Lifetime): Lease[A] =
+      environment.get(variable) match
+        case Some(value) => Lease.unmanaged(readValue(value))
+        case None        =>
+          try fallback.acquireIn(registry, lifetime)
+          catch
+            case unavailable: ServiceUnavailable =>
+              val reason = s"${unavailable.reason}\nOr set $variable to use one that is already running."
+              throw ServiceUnavailable(unavailable.service, reason, Some(unavailable))
+
+    private def readValue(value: String): A =
+      try read(value)
+      catch
+        case failure: Exception =>
+          throw ServiceUnavailable(name, s"$variable does not name a usable $name: ${failure.getMessage}", Some(failure))
+  end External
