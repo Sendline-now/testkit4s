@@ -32,6 +32,9 @@ session starts new ones, because sbt loads the tests in a new class loader each 
 
 Docker has to be running. [CI and running services](ci.md) covers a machine where it is somewhere else.
 
+Testcontainers logs through `SLF4J`. Without a binding on the test classpath it prints a notice once and logs nothing.
+Add one, such as `logback-classic`, to see image pulls and what Testcontainers does.
+
 ## The first suite
 
 ```scala
