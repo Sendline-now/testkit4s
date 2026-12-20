@@ -4,6 +4,13 @@
 
 Notable changes per release.
 
+## Unreleased
+
+### Changed
+
+- The `orExternal` hint stands right under the reason, above the container's last lines. It used to follow them, up
+  to twenty lines away from the reason.
+
 ## 0.2.0
 
 Four changes from the first real use of the library.
