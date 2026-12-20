@@ -57,7 +57,8 @@ val httpUrl    = ClickHouseContainer.default.map(_.httpUrl)
 
 The value is `ClickHouse(host, nativePort, httpPort, user, password)`. `nativePort` is the mapped port of the native
 protocol (9000 in the container) and `httpPort` that of the HTTP interface (8123). `httpUrl` is
-`http://<host>:<httpPort>`.
+`http://<host>:<httpPort>`. For a server that already runs, `ClickHouse.fromUri` reads the value from an address;
+[CI and running services](ci.md#reading-the-address) shows it.
 
 The user is `default` with an empty password. The official image closes network access for `default` unless it is
 told otherwise, so the container starts with `CLICKHOUSE_SKIP_USER_SETUP=1`. That is right for a test server and

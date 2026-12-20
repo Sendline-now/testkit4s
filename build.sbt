@@ -2,6 +2,8 @@ import Dependencies.Versions
 
 lazy val requiredJdk = 25
 
+lazy val binaryCompatibleWith = Set("0.1.0")
+
 lazy val checkedJdk: Int = {
   val running = sys.props.getOrElse("java.specification.version", "unknown")
   val major   = running.split('.').headOption.flatMap(_.toIntOption).getOrElse(0)
@@ -51,7 +53,7 @@ lazy val commonSettings = olderJdkSettings ++ Seq(
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/testkit4s/")),
   description            := "Real services for Scala 3 tests: one container per run, every runtime, every test framework",
-  version                := "0.1.0",
+  version                := "0.2.0",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,
@@ -97,8 +99,10 @@ lazy val commonSettings = olderJdkSettings ++ Seq(
   ),
   scalacOptions ++= (if (sourceLevel.value == "future") Nil else Seq("-Werror", "-Wconf:msg=@nowarn annotation does not suppress any warnings:s")),
   credentials ++= Seq(Path.userHome / ".sbt" / "sonatype_credentials").filter(_.isFile).map(Credentials(_)),
-  mimaPreviousArtifacts  := Set.empty,
+  mimaPreviousArtifacts  := binaryCompatibleWith.map(version => organization.value %% moduleName.value % version),
 )
+
+lazy val unpublished = Seq(publish / skip := true, mimaPreviousArtifacts := Set.empty)
 
 lazy val core = project
   .in(file("core"))
@@ -159,7 +163,7 @@ lazy val rapid = project
 lazy val runtime = project
   .in(file("runtime"))
   .settings(commonSettings)
-  .settings(publish / skip := true)
+  .settings(unpublished)
   .aggregate(
     cats,
     zio,
@@ -206,7 +210,7 @@ lazy val zioTest = project
 lazy val framework = project
   .in(file("framework"))
   .settings(commonSettings)
-  .settings(publish / skip := true)
+  .settings(unpublished)
   .aggregate(
     scalatest,
     munit,
@@ -218,10 +222,11 @@ lazy val it = project
   .in(file("it"))
   .settings(commonSettings)
   .settings(
-    name              := "testkit4s-it",
-    publish / skip    := true,
-    Test / fork       := true,
-    parallelExecution := false,
+    name                  := "testkit4s-it",
+    publish / skip        := true,
+    mimaPreviousArtifacts := Set.empty,
+    Test / fork           := true,
+    parallelExecution     := false,
     dockerHost,
     libraryDependencies ++= Seq(
       Dependencies.Clients.mongoSync       % Test,
@@ -247,9 +252,10 @@ lazy val root = project
   .in(file("."))
   .settings(commonSettings)
   .settings(
-    name                 := "testkit4s",
-    publish / skip       := true,
-    checkVulnerabilities := Def.uncached {
+    name                  := "testkit4s",
+    publish / skip        := true,
+    mimaPreviousArtifacts := Set.empty,
+    checkVulnerabilities  := Def.uncached {
       val artifacts = publishedDependencies.all(ScopeFilter(inAggregates(ThisProject))).value.flatten.distinct
       val found     = Vulnerabilities.of(artifacts)
 

@@ -8,6 +8,7 @@ One module per framework. Each holds services for a suite and lets go of them wh
 * [munit](#munit)
 * [weaver](#weaver)
 * [zio-test](#zio-test)
+* [When only some tests need a service](#when-only-some-tests-need-a-service)
 * [Suites of different frameworks](#suites-of-different-frameworks)
 
 ## scalatest
@@ -152,6 +153,77 @@ object CheckoutSpec extends ZIOSpecDefault:
 
 The two ways differ in how a service that cannot start is reported.
 [Failures](failures.md#how-each-framework-reports-it) explains it.
+
+## When only some tests need a service
+
+`service(...)`, `ServiceFixture(...)`, `ServiceIOSuite` and `ServiceSpec` start the service before the suite's first
+test. If it cannot start, every test of the suite fails with it, also the tests that never read it. That is right
+for a suite that is about the service. It is wrong for a suite where one test in thirty needs a database: the other
+twenty-nine stop running on a machine without Docker.
+
+For such a suite, ask for the service lazily. It starts when a test first reads it, and only the tests that read it
+fail when it cannot start. It is still shared with every other suite, and it is still let go when the suite ends.
+
+```scala
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+
+import testkit4s.framework.scalatest.ServiceSuite
+import testkit4s.testcontainers.MongoContainer
+
+final class LettersSpec extends AnyWordSpec, Matchers, ServiceSuite:
+
+  private val mongo = lazyService(MongoContainer.default)
+
+  "Letters" should {
+    "be rendered from a template" in {
+      // never reads mongo, so it runs without Docker
+    }
+    "be kept after they are sent" in {
+      mongo().uri should startWith("mongodb://")
+    }
+  }
+```
+
+In `munit` it is `ServiceFixture.lazily(...)`, listed in `munitFixtures` like any other fixture:
+
+```scala
+import munit.{AnyFixture, FunSuite}
+
+import testkit4s.framework.munit.ServiceFixture
+import testkit4s.testcontainers.MongoContainer
+
+final class LettersSuite extends FunSuite:
+
+  private val mongo = ServiceFixture.lazily(MongoContainer.default)
+
+  override def munitFixtures: Seq[AnyFixture[?]] = List(mongo)
+
+  test("letters are kept after they are sent") {
+    assert(mongo().uri.startsWith("mongodb://"))
+  }
+```
+
+A lazy service that no test reads is never started. Tests that read it at the same moment start it once.
+
+In `weaver` and `zio-test` the suite's shared resource and the bootstrap layer are built before the first test.
+Take the service inside the test that needs it instead, with the runtime module:
+
+```scala
+import cats.effect.IO
+import weaver.SimpleIOSuite
+
+import testkit4s.runtime.cats.resource
+import testkit4s.testcontainers.MongoContainer
+
+object LettersSuite extends SimpleIOSuite:
+
+  test("letters are kept after they are sent") {
+    MongoContainer.default.resource[IO]().use(mongo => IO(expect(mongo.uri.nonEmpty)))
+  }
+```
+
+On `Lifetime.Run`, which is the default, the container stays for the other suites after the test lets go of it.
 
 ## Suites of different frameworks
 

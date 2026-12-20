@@ -21,8 +21,10 @@ for the JVM. The first request for a service starts it, and every later request 
 Suites that ask at the same moment still start one: the second waits for the first one's start and gets its result.
 Different services start side by side.
 
-If the start fails, every waiting suite fails with a reason, and nothing is remembered. The next suite that asks
-starts again. A slow registry or a busy Docker can fail one start without failing the rest of the run.
+If the start fails, every waiting suite fails with the reason, and the failure is remembered for the run. A suite
+that asks later fails at once with `it failed to start earlier in this run:` and the first reason. It does not start
+the container again, so one broken image costs one startup timeout, not one per suite. `Services.stopAll()` forgets
+the failure together with everything that runs.
 
 ## What makes two services the same
 
