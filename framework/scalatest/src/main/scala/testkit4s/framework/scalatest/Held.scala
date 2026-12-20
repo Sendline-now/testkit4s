@@ -1,19 +1,25 @@
 package testkit4s.framework.scalatest
 
-import testkit4s.{Lease, Lifetime, Service, Services}
+import testkit4s.internal.Slot
+import testkit4s.{Lifetime, Service}
 
 final class Held[A] private[scalatest] (val service: Service[A], val lifetime: Lifetime):
 
-  @volatile private var lease: Option[Lease[A]] = None
+  @volatile private var slot: Slot[A] = Held.slot(service, lifetime, onFirstRead = false)
 
-  def value: A =
-    lease.fold(throw IllegalStateException(s"${service.name} is read before the suite started it; read it inside a test, not while the suite is built"))(_.value)
+  def value: A = slot.read()
 
   def apply(): A = value
 
-  private[scalatest] def acquire(): Unit = lease = Some(Services.acquire(service, lifetime))
+  private[scalatest] def onFirstRead(): Held[A] =
+    slot = Held.slot(service, lifetime, onFirstRead = true)
+    this
 
-  private[scalatest] def release(): Unit =
-    val held = lease
-    lease = None
-    held.foreach(_.close())
+  private[scalatest] def acquire(): Unit = slot.begin()
+
+  private[scalatest] def release(): Unit = slot.end()
+
+private[scalatest] object Held:
+
+  private def slot[A](service: Service[A], lifetime: Lifetime, onFirstRead: Boolean): Slot[A] =
+    Slot(service, lifetime, onFirstRead, "read it inside a test, not while the suite is built")
