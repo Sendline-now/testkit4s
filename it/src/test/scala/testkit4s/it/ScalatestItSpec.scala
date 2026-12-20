@@ -1,8 +1,11 @@
 package testkit4s.it
 
+import scala.concurrent.duration.*
+
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
+import testkit4s.{Lifetime, Services}
 import testkit4s.framework.scalatest.ServiceSuite
 import testkit4s.testcontainers.{ClickHouseContainer, MongoContainer, ValkeyContainer}
 
@@ -13,6 +16,7 @@ final class ScalatestItSpec extends AnyWordSpec, Matchers, ServiceSuite:
   private val clickHouse = service(ClickHouseContainer.default)
   private val valkey     = service(ValkeyContainer.default)
   private val httpUrl    = service(ClickHouseContainer.default.map(_.httpUrl))
+  private val onDemand   = lazyService(ScalatestItSpec.unshared, Lifetime.Suite)
 
   "A scalatest suite" should {
 
@@ -40,4 +44,16 @@ final class ScalatestItSpec extends AnyWordSpec, Matchers, ServiceSuite:
     "share one mongo container with every other suite of the run" in {
       Probes.runningContainers("mongo") shouldBe 1
     }
+
+    "start a lazy service only when a test first reads it" in {
+      Services.running should not contain onDemand.service.key
+
+      Probes.ping(onDemand()) shouldBe "+PONG"
+
+      Services.running should contain(onDemand.service.key)
+    }
   }
+
+object ScalatestItSpec:
+
+  val unshared: ValkeyContainer = ValkeyContainer(startupTimeout = 62.seconds)
