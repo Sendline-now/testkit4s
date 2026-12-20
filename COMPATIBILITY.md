@@ -75,6 +75,8 @@ tag of the same image usually works; pass it with `withImage`.
 
 ## Release history
 
+* `0.2.1` is binary compatible with `0.2.0` and `0.1.0`. It moves the `orExternal` hint right under the reason of a
+  failure. See the [changelog](CHANGELOG.md#021).
 * `0.2.0` is binary compatible with `0.1.0`. It adds lazy services and `ClickHouse.fromUri`, and it remembers a
   start that failed instead of trying it again for the next suite. See the [changelog](CHANGELOG.md#020).
 * `0.1.0` is the first release. See the [changelog](CHANGELOG.md#010).
