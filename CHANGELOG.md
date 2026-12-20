@@ -4,7 +4,7 @@
 
 Notable changes per release.
 
-## Unreleased
+## 0.2.1
 
 ### Changed
 

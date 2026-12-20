@@ -2,7 +2,7 @@ import Dependencies.Versions
 
 lazy val requiredJdk = 25
 
-lazy val binaryCompatibleWith = Set("0.1.0")
+lazy val binaryCompatibleWith = Set("0.1.0", "0.2.0")
 
 lazy val checkedJdk: Int = {
   val running = sys.props.getOrElse("java.specification.version", "unknown")
@@ -53,7 +53,7 @@ lazy val commonSettings = olderJdkSettings ++ Seq(
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/testkit4s/")),
   description            := "Real services for Scala 3 tests: one container per run, every runtime, every test framework",
-  version                := "0.2.0",
+  version                := "0.2.1",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,
