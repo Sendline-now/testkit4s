@@ -1,11 +1,29 @@
 package testkit4s.testcontainers
 
+import java.net.URI
+
 import scala.concurrent.duration.*
 
 import testkit4s.{Running, Service, ServiceKey}
 
 final case class ClickHouse(host: String, nativePort: Int, httpPort: Int, user: String, password: String):
   def httpUrl: String = s"http://$host:$httpPort"
+
+object ClickHouse:
+
+  def fromUri(uri: String): ClickHouse =
+    val parsed   = URI.create(uri)
+    val host     = parsed.getHost
+    val port     = Option.when(parsed.getPort != -1)(parsed.getPort)
+    val login    = Option(parsed.getUserInfo).getOrElse(ClickHouseContainer.user)
+    val colon    = login.indexOf(':')
+    val user     = if colon == -1 then login else login.take(colon)
+    val password = if colon == -1 then ClickHouseContainer.password else login.drop(colon + 1)
+    require(host != null, s"$uri names no host")
+    parsed.getScheme match
+      case "clickhouse" | "tcp" => ClickHouse(host, port.getOrElse(ClickHouseContainer.nativePort), ClickHouseContainer.httpPort, user, password)
+      case "http"               => ClickHouse(host, ClickHouseContainer.nativePort, port.getOrElse(ClickHouseContainer.httpPort), user, password)
+      case _                    => throw IllegalArgumentException(s"$uri is neither a clickhouse:// nor an http:// address")
 
 final case class ClickHouseContainer(image: String = ClickHouseContainer.image, startupTimeout: FiniteDuration = 2.minutes) extends Service[ClickHouse]:
 
