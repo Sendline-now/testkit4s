@@ -14,8 +14,8 @@ Which modules to add, the first suite line by line, and what happens when it run
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "testkit4s-testcontainers" % "0.2.0" % Test,
-  "now.sendline" %% "testkit4s-scalatest"      % "0.2.0" % Test,
+  "now.sendline" %% "testkit4s-testcontainers" % "0.2.1" % Test,
+  "now.sendline" %% "testkit4s-scalatest"      % "0.2.1" % Test,
 )
 
 Test / fork := true
