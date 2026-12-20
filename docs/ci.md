@@ -44,20 +44,30 @@ container, because a pipeline that sets the variable means it.
 
 ## Reading the address
 
-`read` turns the variable's value into what the suites expect. `Mongo(_)` takes a connection string as it is, and
-`Valkey.fromUri` reads `redis://host:port`. For `ClickHouse`, or a value of your own, write the function:
+`read` turns the variable's value into what the suites expect. `Mongo(_)` takes a connection string as it is,
+`Valkey.fromUri` reads `redis://host:port`, and `ClickHouse.fromUri` reads `clickhouse://host:port` or
+`http://host:port`:
 
 ```scala
-import java.net.URI
+import testkit4s.testcontainers.{ClickHouse, ClickHouseContainer}
 
+val clickHouse = ClickHouseContainer.default.orExternal("REPORTS_CLICKHOUSE_URI")(ClickHouse.fromUri)
+```
+
+A ClickHouse address names one port, and the handle has two. `clickhouse://` and `tcp://` name the native port, and
+`http://` names the HTTP port. The other one is ClickHouse's standard port, 8123 or 9000. The user and the password
+come from the address, as in `clickhouse://reader:secret@host:9000`, and are `default` with no password otherwise.
+When the variable holds only a port, build the address around it:
+
+```scala
 import testkit4s.testcontainers.{ClickHouse, ClickHouseContainer}
 
 val clickHouse =
-  ClickHouseContainer.default.orExternal("REPORTS_CLICKHOUSE_HTTP") { address =>
-    val uri = URI.create(address)
-    ClickHouse(uri.getHost, nativePort = 9000, httpPort = uri.getPort, user = "default", password = "")
-  }
+  ClickHouseContainer.default.orExternal("REPORTS_CLICKHOUSE_PORT")(port => ClickHouse.fromUri(s"clickhouse://localhost:$port"))
 ```
+
+For a server where both ports differ from the standard ones, or for a value of your own, write the function and
+build `ClickHouse(host, nativePort, httpPort, user, password)` yourself.
 
 An exception from `read` becomes a `ServiceUnavailable` that names the variable.
 

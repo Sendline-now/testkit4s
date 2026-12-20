@@ -90,8 +90,8 @@ your own effect code.
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "testkit4s-testcontainers" % "0.1.0" % Test,
-  "now.sendline" %% "testkit4s-scalatest"      % "0.1.0" % Test,
+  "now.sendline" %% "testkit4s-testcontainers" % "0.2.0" % Test,
+  "now.sendline" %% "testkit4s-scalatest"      % "0.2.0" % Test,
 )
 
 Test / fork := true
@@ -151,8 +151,12 @@ to start Docker or set `DOCKER_HOST`.
 | `zio-test` with `ServiceSpec` | stops the `zio-test` run with the reason, because `zio-test` builds the bootstrap layers of all specs before it runs any |
 | `zio-test` with `provideLayerShared(service.layer())` | fails the tests of that spec only |
 
-A failed start is not remembered: the next suite that asks tries again. [Failures](docs/failures.md) has every
-message.
+A failed start is remembered for the run. The next suite that asks fails at once with the first reason, and does not
+wait for the same container again.
+
+All of a suite's tests fail with it, also the ones that never touch the service. When only some tests need it, use
+`lazyService(...)` in `scalatest` or `ServiceFixture.lazily(...)` in `munit`: the service starts when a test first
+reads it, and only the tests that read it fail. [Failures](docs/failures.md) has every message.
 
 ## Test frameworks
 

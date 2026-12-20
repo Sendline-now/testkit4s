@@ -74,8 +74,16 @@ mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to t
 Or set ORDERS_MONGO_URI to use one that is already running.
 ```
 
-The exception that Testcontainers threw is the cause of the `ServiceUnavailable`, with its whole chain. A container
-that failed to start is removed. Nothing is left running.
+**The service already failed in this run.** A start that failed is not tried again. Every later request for the
+same service fails at once, with the reason of the first:
+
+```text
+mongo is unavailable: it failed to start earlier in this run: mongo:8.22 did not start: Status 404: {"message":"failed to resolve reference \"docker.io/library/mongo:8.22\": docker.io/library/mongo:8.22: not found"}
+```
+
+The exception that Testcontainers threw is the cause of the `ServiceUnavailable`, with its whole chain, also when
+the message carries the `orExternal` hint or comes from an earlier failure. A container that failed to start is
+removed. Nothing is left running.
 
 ## How each framework reports it
 
@@ -88,6 +96,11 @@ that failed to start is removed. Nothing is left running.
 | `zio-test` with `provideLayerShared` | fails the tests of that spec |
 
 All of them make `sbt test` fail.
+
+That is every test of the suite, also the ones that never read the service. With `lazyService(...)` in `scalatest`
+and `ServiceFixture.lazily(...)` in `munit` the service starts when a test first reads it, and then only the tests
+that read it fail. [Test frameworks](frameworks.md#when-only-some-tests-need-a-service) shows both, and what to do
+in `weaver` and `zio-test`.
 
 `zio-test` differs because of how it runs. Its sbt runner builds the bootstrap layer of every spec before it runs
 the first test, so a bootstrap layer that fails is an error of the run and not of one spec. `ServiceSpec` puts the
@@ -136,4 +149,5 @@ is a mistake in the test, and fails with an `IllegalStateException`:
 mongo is read before the suite started it; read it inside a test, not while the suite is built
 ```
 
-Read the value inside a test, or in a `lazy val`.
+Read the value inside a test, or in a `lazy val`. A service from `lazyService` or `ServiceFixture.lazily` follows
+the same rule: it starts on the first read inside a test, not on a read while the suite is built.
