@@ -38,8 +38,8 @@ private[testkit4s] final class Registry(exit: Registry.Exit = Registry.Exit.jvm)
       try entry.startOnce(service)
       catch
         case NonFatal(failure) =>
-          forget(service.key, entry)
-          throw ServiceUnavailable.of(service.name, failure)
+          synchronized(entry.holders -= 1)
+          throw failure
     if lifetime == Lifetime.Run
     then pin(entry)
     Lease(value.asInstanceOf[A], () => release(service.key, entry))
@@ -54,13 +54,6 @@ private[testkit4s] final class Registry(exit: Registry.Exit = Registry.Exit.jvm)
     }
     if hook
     then exit.register(() => stopAll())
-
-  private def forget(key: ServiceKey, entry: Registry.Entry): Unit =
-    synchronized {
-      entry.holders -= 1
-      if entry.holders == 0 && !entry.isRunning && entries.get(key).contains(entry)
-      then entries.remove(key): Unit
-    }
 
   private def release(key: ServiceKey, entry: Registry.Entry): Unit =
     val stopping = synchronized {
@@ -95,17 +88,25 @@ private[testkit4s] object Registry:
     var pinned: Boolean = false
 
     @volatile private var started: Option[Running[Any]] = None
+    private var failed: Option[ServiceUnavailable]      = None
 
     def isRunning: Boolean = started.nonEmpty
 
     def startOnce(service: Service[Any]): Any =
       synchronized {
-        started match
-          case Some(running) => running.value
-          case None          =>
-            val running = service.start()
-            started = Some(running)
-            running.value
+        (started, failed) match
+          case (Some(running), _)  => running.value
+          case (None, Some(first)) => throw ServiceUnavailable(first.service, s"it failed to start earlier in this run: ${first.reason}", Option(first.getCause))
+          case (None, None)        =>
+            try
+              val running = service.start()
+              started = Some(running)
+              running.value
+            catch
+              case NonFatal(failure) =>
+                val unavailable = ServiceUnavailable.of(service.name, failure)
+                failed = Some(unavailable)
+                throw unavailable
       }
 
     def stop(): Unit =

@@ -59,7 +59,7 @@ object Service:
           catch
             case unavailable: ServiceUnavailable =>
               val reason = s"${unavailable.reason}\nOr set $variable to use one that is already running."
-              throw ServiceUnavailable(unavailable.service, reason, Some(unavailable))
+              throw ServiceUnavailable(unavailable.service, reason, Option(unavailable.getCause))
 
     private def readValue(value: String): A =
       try read(value)
