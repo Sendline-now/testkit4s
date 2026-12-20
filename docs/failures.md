@@ -67,12 +67,14 @@ as it was thrown.
 valkey is unavailable: CACHE_URI does not name a usable valkey: requirement failed: cache.internal names no host
 ```
 
-When the service was built with `orExternal`, a failure to start ends with the way out:
+When the service was built with `orExternal`, the way out follows the reason:
 
 ```text
 mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on
 Or set ORDERS_MONGO_URI to use one that is already running.
 ```
+
+When the container ran, its last lines come after that line, so the way out stays next to the reason.
 
 **The service already failed in this run.** A start that failed is not tried again. Every later request for the
 same service fails at once, with the reason of the first:

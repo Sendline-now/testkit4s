@@ -272,6 +272,19 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
       failure.getMessage shouldBe "valkey is unavailable: Could not find a valid Docker environment\nOr set VALKEY_URI to use one that is already running."
     }
 
+    "put the variable right under the reason, above what the container logged" in {
+      val registry = Registry(NoExit)
+      val broken   = Service[String]("valkey", "valkey") {
+        throw ServiceUnavailable("valkey", "valkey:8 did not start: Timed out\nThe container's last lines:\n  Loading\n  Still loading")
+      }
+      val service  = broken.orExternal("VALKEY_URI", Environment.of())(identity)
+
+      val failure = the[ServiceUnavailable] thrownBy registry.acquire(service, Lifetime.Run)
+
+      failure.reason shouldBe
+        "valkey:8 did not start: Timed out\nOr set VALKEY_URI to use one that is already running.\nThe container's last lines:\n  Loading\n  Still loading"
+    }
+
     "keep what the container failed with as the cause, not the same sentence a second time" in {
       val registry = Registry(NoExit)
       val broken   = Service[String]("valkey", "valkey")(throw IllegalStateException("Could not find a valid Docker environment"))

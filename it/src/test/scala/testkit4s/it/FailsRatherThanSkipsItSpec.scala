@@ -126,6 +126,19 @@ final class FailsRatherThanSkipsItSpec extends AnyWordSpec, Matchers:
       (System.nanoTime - started).nanos should be < exiting.startupTimeout / 4
     }
 
+    "suggest the variable under the reason and above the container's last lines, when the container ran" in {
+      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine(".*not a line of valkey.*"), startupTimeout = 5.seconds)
+      val service = ContainerService("hinted", waiting)(_ => "").orExternal("TESTKIT4S_PROBE_HINTED_URI")(identity)
+
+      val failure = the[ServiceUnavailable] thrownBy service.acquire(Lifetime.Suite).close()
+
+      failure.reason.linesIterator.take(3).toList shouldBe List(
+        s"${ValkeyContainer.image} did not start: Timed out waiting for log output matching '.*not a line of valkey.*'",
+        "Or set TESTKIT4S_PROBE_HINTED_URI to use one that is already running.",
+        "The container's last lines:",
+      )
+    }
+
     "suggest the variable that would point it at a service that is already running" in {
       val failure = the[ServiceUnavailable] thrownBy missing.orExternal("TESTKIT4S_PROBE_MONGO_URI")(Mongo(_)).acquire().close()
 

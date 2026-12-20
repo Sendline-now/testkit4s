@@ -58,7 +58,8 @@ object Service:
           try fallback.acquireIn(registry, lifetime)
           catch
             case unavailable: ServiceUnavailable =>
-              val reason = s"${unavailable.reason}\nOr set $variable to use one that is already running."
+              val (why, more) = unavailable.reason.span(_ != '\n')
+              val reason      = s"$why\nOr set $variable to use one that is already running.$more"
               throw ServiceUnavailable(unavailable.service, reason, Option(unavailable.getCause))
 
     private def readValue(value: String): A =
