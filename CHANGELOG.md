@@ -4,6 +4,36 @@
 
 Notable changes per release.
 
+## Unreleased
+
+### Changed
+
+- The `orExternal` hint stands right under the reason, above the container's last lines. It used to follow them, up
+  to twenty lines away from the reason.
+
+## 0.2.0
+
+Four changes from the first real use of the library.
+
+### Added
+
+- `lazyService(...)` in `ServiceSuite` and `ServiceFixture.lazily(...)` in `munit`: a service that starts when a
+  test first reads it. When it cannot start, only the tests that read it fail, and the rest of the suite runs. With
+  `service(...)` and `ServiceFixture(...)` every test of the suite fails, as before.
+- `ClickHouse.fromUri` reads `clickhouse://host:port`, `tcp://host:port` or `http://host:port`, with the user and
+  the password when the address names them. The port the address does not name is ClickHouse's standard one.
+
+### Changed
+
+- A start that failed is remembered for the run. A later request for the same service fails at once with
+  `it failed to start earlier in this run:` and the first reason. Before, every suite started the container again and
+  waited for its whole startup timeout. `Services.stopAll()` forgets the failure.
+
+### Fixed
+
+- A failure with the `orExternal` hint had the same failure without the hint as its cause, so a test report printed
+  the reason twice. The cause is now what the container failed with.
+
 ## 0.1.0
 
 The first release.

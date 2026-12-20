@@ -17,6 +17,11 @@ trait ServiceSuite extends BeforeAndAfterAll:
     wanted += held
     held
 
+  protected def lazyService[A](wanting: Service[A], lifetime: Lifetime = Lifetime.Run): Held[A] =
+    val held = Held(wanting, lifetime).onFirstRead()
+    wanted += held
+    held
+
   override protected def beforeAll(): Unit =
     val started = ListBuffer.empty[Held[?]]
     try

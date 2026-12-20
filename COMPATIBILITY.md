@@ -15,8 +15,8 @@ What the artifacts promise, and which versions of Scala, Java, Docker and the te
 ## What the artifacts promise
 
 * `versionScheme := "semver-spec"` describes the contract of published artifacts.
-* Binary compatibility is checked by [MiMa](https://github.com/lightbend/mima) on every CI build. `0.1.0` is the
-  first release, so it is the first baseline.
+* Binary compatibility is checked by [MiMa](https://github.com/lightbend/mima) on every CI build, against `0.1.0`
+  and every release since.
 * While the library is on `0.x`, a minor release may break binary or source compatibility. Every break is listed here
   with a migration section. From `1.0.0` onward, breaks wait for a major release.
 * `testkit4s-kyo` sits outside that promise while Kyo is on a release candidate (`1.0.0-RC7`).
@@ -75,4 +75,6 @@ tag of the same image usually works; pass it with `withImage`.
 
 ## Release history
 
+* `0.2.0` is binary compatible with `0.1.0`. It adds lazy services and `ClickHouse.fromUri`, and it remembers a
+  start that failed instead of trying it again for the next suite. See the [changelog](CHANGELOG.md#020).
 * `0.1.0` is the first release. See the [changelog](CHANGELOG.md#010).

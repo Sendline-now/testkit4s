@@ -33,6 +33,7 @@ If testkit4s saves you time, a ⭐ on GitHub helps other Scala developers find i
 * [Documentation](#documentation)
 * [Requirements](#requirements)
 * [Limitations](#limitations)
+* [How it compares](#how-it-compares)
 * [Contributing](#contributing)
 * [License](#license)
 
@@ -89,8 +90,8 @@ your own effect code.
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "testkit4s-testcontainers" % "0.1.0" % Test,
-  "now.sendline" %% "testkit4s-scalatest"      % "0.1.0" % Test,
+  "now.sendline" %% "testkit4s-testcontainers" % "0.2.0" % Test,
+  "now.sendline" %% "testkit4s-scalatest"      % "0.2.0" % Test,
 )
 
 Test / fork := true
@@ -150,8 +151,12 @@ to start Docker or set `DOCKER_HOST`.
 | `zio-test` with `ServiceSpec` | stops the `zio-test` run with the reason, because `zio-test` builds the bootstrap layers of all specs before it runs any |
 | `zio-test` with `provideLayerShared(service.layer())` | fails the tests of that spec only |
 
-A failed start is not remembered: the next suite that asks tries again. [Failures](docs/failures.md) has every
-message.
+A failed start is remembered for the run. The next suite that asks fails at once with the first reason, and does not
+wait for the same container again.
+
+All of a suite's tests fail with it, also the ones that never touch the service. When only some tests need it, use
+`lazyService(...)` in `scalatest` or `ServiceFixture.lazily(...)` in `munit`: the service starts when a test first
+reads it, and only the tests that read it fail. [Failures](docs/failures.md) has every message.
 
 ## Test frameworks
 
@@ -309,6 +314,26 @@ release.
   container per subproject, not one per build.
 * **Three ready-made services.** Everything else is a `ContainerSpec` of a few lines, like the `postgres` above.
 * **No data isolation.** Suites that share a container see each other's data unless they keep to names of their own.
+
+## How it compares
+
+`testkit4s` is built on [Testcontainers for Java](https://java.testcontainers.org) and starts every container through
+it. What it adds is the layer between a container and a Scala test run. The table follows each project's own
+documentation as of December 2026.
+
+| | `testkit4s` | [`testcontainers-scala`](https://github.com/testcontainers/testcontainers-scala) | Testcontainers for Java, by hand |
+| --- | --- | --- | --- |
+| **One container for every suite of a run** | built in: a registry per test JVM | a container lives for one suite or one test; its guide describes no sharing between suites | the singleton pattern: a static field in a base class, with "no special support" |
+| **Test frameworks** | `scalatest`, `munit`, `weaver`, `zio-test` | `ScalaTest`, `MUnit` | `JUnit` and `Spock`; from Scala, your own `beforeAll` |
+| **Effect runtimes** | `cats-effect`, `ZIO`, `Kyo`, `rapid` | none in its guide; [`testcontainers-for-zio`](https://github.com/scottweaver/testcontainers-for-zio) adds layers for five containers | none |
+| **Ready-made containers** | `MongoDB`, `ClickHouse`, `Valkey` | many more, among them `MongoDB`, `ClickHouse`, `Redis`, `PostgreSQL` and `Kafka` | the Java modules |
+| **A service that already runs** | `orExternal` | yours to write | yours to write |
+| **A container that did not start** | the reason and the container's last lines in the failure | Testcontainers' exception | Testcontainers' exception; the container's output goes to the log |
+
+Choose `testcontainers-scala` when you need one of its many modules and a container per suite is fine. Choose
+`testkit4s` when many suites need the same few services, when the suites are written for several frameworks or
+runtimes, or when the same suites also have to run against databases that a pipeline provides. The two can be used in
+one build: `ContainerSpec` describes any image, and `Service` wraps anything that starts and stops.
 
 ## Contributing
 

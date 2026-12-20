@@ -67,6 +67,32 @@ final class FailsRatherThanSkipsItSpec extends AnyWordSpec, Matchers:
       events.head.throwable.get.getMessage should include("mongo is unavailable: ")
     }
 
+    "fail only the scalatest test that reads a lazy service, and run the rest of the suite" in {
+      val events = outcome(org.scalatest.tools.Framework(), classOf[OneTestNeedsMissingImage].getName, "org.scalatest.Suite")
+
+      events.map(_.status).sortBy(_.name) shouldBe List(Status.Failure, Status.Success)
+      events.flatMap(event => Option.when(event.throwable.isDefined)(event.throwable.get.getMessage)).head should startWith("mongo is unavailable: ")
+    }
+
+    "fail only the munit test that reads a lazy fixture, and run the rest of the suite" in {
+      val events = outcome(munit.Framework(), classOf[MunitOneTestNeedsMissingImage].getName, "munit.Suite")
+
+      events.map(_.status).sortBy(_.name) shouldBe List(Status.Failure, Status.Success)
+    }
+
+    "fail at once the second time, with the reason of the first, instead of waiting for the container again" in {
+      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine(".*never printed.*"), startupTimeout = 5.seconds)
+      val service = ContainerService("slow to fail", waiting)(_ => ())
+      val first   = the[ServiceUnavailable] thrownBy service.acquire(Lifetime.Suite).close()
+      val started = System.nanoTime
+
+      val second = the[ServiceUnavailable] thrownBy service.acquire(Lifetime.Suite).close()
+
+      (System.nanoTime - started).nanos should be < 1.second
+      second.getMessage shouldBe s"slow to fail is unavailable: it failed to start earlier in this run: ${first.reason}"
+      Probes.runningContainers("slow to fail") shouldBe 0
+    }
+
     "let go of the services it had already started before the one that failed" in {
       outcome(org.scalatest.tools.Framework(), classOf[NeedsMissingImage].getName, "org.scalatest.Suite"): Unit
 
@@ -98,6 +124,19 @@ final class FailsRatherThanSkipsItSpec extends AnyWordSpec, Matchers:
       failure.getMessage should (include("xited with code 3") or include("Container did not start correctly."))
       failure.getMessage should endWith("\nThe container's last lines:\n  the disk is full")
       (System.nanoTime - started).nanos should be < exiting.startupTimeout / 4
+    }
+
+    "suggest the variable under the reason and above the container's last lines, when the container ran" in {
+      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine(".*not a line of valkey.*"), startupTimeout = 5.seconds)
+      val service = ContainerService("hinted", waiting)(_ => "").orExternal("TESTKIT4S_PROBE_HINTED_URI")(identity)
+
+      val failure = the[ServiceUnavailable] thrownBy service.acquire(Lifetime.Suite).close()
+
+      failure.reason.linesIterator.take(3).toList shouldBe List(
+        s"${ValkeyContainer.image} did not start: Timed out waiting for log output matching '.*not a line of valkey.*'",
+        "Or set TESTKIT4S_PROBE_HINTED_URI to use one that is already running.",
+        "The container's last lines:",
+      )
     }
 
     "suggest the variable that would point it at a service that is already running" in {
@@ -136,6 +175,34 @@ object FailsRatherThanSkipsItSpec:
       "never run its test" in {
         assert(valkey().uri.nonEmpty && mongo().uri.nonEmpty)
       }
+    }
+
+  @DoNotDiscover
+  final class OneTestNeedsMissingImage extends AnyWordSpec, ServiceSuite:
+
+    private val mongo = lazyService(missing)
+
+    "A suite in which one test needs a service that cannot start" should {
+      "fail that test" in {
+        assert(mongo().uri.nonEmpty)
+      }
+      "run the tests that never read it" in {
+        assert(1 + 1 == 2)
+      }
+    }
+
+  final class MunitOneTestNeedsMissingImage extends FunSuite:
+
+    private val mongo = ServiceFixture.lazily(missing)
+
+    override def munitFixtures: Seq[munit.AnyFixture[?]] = List(mongo)
+
+    test("fails without its mongo") {
+      assert(mongo().uri.nonEmpty)
+    }
+
+    test("runs without reading it") {
+      assertEquals(1 + 1, 2)
     }
 
   final class MunitNeedsMissingImage extends FunSuite:

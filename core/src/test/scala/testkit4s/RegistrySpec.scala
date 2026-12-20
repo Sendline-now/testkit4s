@@ -116,7 +116,48 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
       registry.holders(broken.key) shouldBe 0
     }
 
-    "try again on the next request after a start failed" in {
+    "remember a start that failed, and fail the next request at once with the first reason" in {
+      val registry = Registry(NoExit)
+      val attempts = AtomicInteger(0)
+      val broken   = Service[Int]("mongo", "mongo") {
+        attempts.incrementAndGet(): Unit
+        throw IllegalStateException("pull timed out")
+      }
+
+      val first  = the[ServiceUnavailable] thrownBy registry.acquire(broken, Lifetime.Suite)
+      val second = the[ServiceUnavailable] thrownBy registry.acquire(broken, Lifetime.Run)
+
+      first.getMessage shouldBe "mongo is unavailable: pull timed out"
+      second.getMessage shouldBe "mongo is unavailable: it failed to start earlier in this run: pull timed out"
+      second.getCause shouldBe first.getCause
+      attempts.get shouldBe 1
+      registry.holders(broken.key) shouldBe 0
+      registry.running shouldBe empty
+    }
+
+    "start a service once when many threads ask for it and it cannot start" in {
+      val registry           = Registry(NoExit)
+      val attempts           = AtomicInteger(0)
+      val broken             = Service[Int]("mongo", "mongo") {
+        attempts.incrementAndGet(): Unit
+        Thread.sleep(100)
+        throw IllegalStateException("pull timed out")
+      }
+      val pool               = Executors.newFixedThreadPool(8)
+      given ExecutionContext = ExecutionContext.fromExecutor(pool)
+
+      val outcomes =
+        try Await.result(Future.sequence(List.fill(8)(Future(registry.acquire(broken, Lifetime.Run)).failed)), 30.seconds)
+        finally pool.shutdown()
+
+      attempts.get shouldBe 1
+      outcomes.map(_.getMessage).distinct.sorted shouldBe List(
+        "mongo is unavailable: it failed to start earlier in this run: pull timed out",
+        "mongo is unavailable: pull timed out",
+      )
+    }
+
+    "forget a failed start when every service is stopped" in {
       val registry = Registry(NoExit)
       val attempts = AtomicInteger(0)
       val flaky    = Service("mongo", "mongo") {
@@ -126,6 +167,8 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
       }
 
       a[ServiceUnavailable] should be thrownBy registry.acquire(flaky, Lifetime.Suite)
+      registry.stopAll()
+
       registry.acquire(flaky, Lifetime.Suite).value shouldBe 2
     }
 
@@ -227,6 +270,30 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
       val failure = the[ServiceUnavailable] thrownBy registry.acquire(service, Lifetime.Run)
 
       failure.getMessage shouldBe "valkey is unavailable: Could not find a valid Docker environment\nOr set VALKEY_URI to use one that is already running."
+    }
+
+    "put the variable right under the reason, above what the container logged" in {
+      val registry = Registry(NoExit)
+      val broken   = Service[String]("valkey", "valkey") {
+        throw ServiceUnavailable("valkey", "valkey:8 did not start: Timed out\nThe container's last lines:\n  Loading\n  Still loading")
+      }
+      val service  = broken.orExternal("VALKEY_URI", Environment.of())(identity)
+
+      val failure = the[ServiceUnavailable] thrownBy registry.acquire(service, Lifetime.Run)
+
+      failure.reason shouldBe
+        "valkey:8 did not start: Timed out\nOr set VALKEY_URI to use one that is already running.\nThe container's last lines:\n  Loading\n  Still loading"
+    }
+
+    "keep what the container failed with as the cause, not the same sentence a second time" in {
+      val registry = Registry(NoExit)
+      val broken   = Service[String]("valkey", "valkey")(throw IllegalStateException("Could not find a valid Docker environment"))
+      val service  = broken.orExternal("VALKEY_URI", Environment.of())(identity)
+
+      val failure = the[ServiceUnavailable] thrownBy registry.acquire(service, Lifetime.Run)
+
+      failure.getCause shouldBe an[IllegalStateException]
+      failure.getCause.getMessage shouldBe "Could not find a valid Docker environment"
     }
   }
 

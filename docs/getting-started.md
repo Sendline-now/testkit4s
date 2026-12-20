@@ -14,8 +14,8 @@ Which modules to add, the first suite line by line, and what happens when it run
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "testkit4s-testcontainers" % "0.1.0" % Test,
-  "now.sendline" %% "testkit4s-scalatest"      % "0.1.0" % Test,
+  "now.sendline" %% "testkit4s-testcontainers" % "0.2.0" % Test,
+  "now.sendline" %% "testkit4s-scalatest"      % "0.2.0" % Test,
 )
 
 Test / fork := true
@@ -31,6 +31,9 @@ of `sbt test`. Without a fork the JVM is sbt itself: the containers stay until y
 session starts new ones, because sbt loads the tests in a new class loader each time.
 
 Docker has to be running. [CI and running services](ci.md) covers a machine where it is somewhere else.
+
+Testcontainers logs through `SLF4J`. Without a binding on the test classpath it prints a notice once and logs nothing.
+Add one, such as `logback-classic`, to see image pulls and what Testcontainers does.
 
 ## The first suite
 

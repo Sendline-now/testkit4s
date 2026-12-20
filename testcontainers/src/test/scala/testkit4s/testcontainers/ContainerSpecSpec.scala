@@ -117,3 +117,27 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       an[IllegalArgumentException] should be thrownBy Valkey.fromUri("localhost:6379")
     }
   }
+
+  "A ClickHouse address" should {
+
+    "be read from a native URI, with the standard HTTP port beside it" in {
+      ClickHouse.fromUri("clickhouse://localhost:19000") shouldBe ClickHouse("localhost", 19000, 8123, "default", "")
+      ClickHouse.fromUri("tcp://analytics.internal") shouldBe ClickHouse("analytics.internal", 9000, 8123, "default", "")
+    }
+
+    "be read from an HTTP URI, with the standard native port beside it" in {
+      ClickHouse.fromUri("http://localhost:18123") shouldBe ClickHouse("localhost", 9000, 18123, "default", "")
+      ClickHouse.fromUri("http://localhost:18123").httpUrl shouldBe "http://localhost:18123"
+    }
+
+    "take the user and the password from the URI when it names them" in {
+      ClickHouse.fromUri("clickhouse://reader:s3cret@localhost:19000") shouldBe ClickHouse("localhost", 19000, 8123, "reader", "s3cret")
+      ClickHouse.fromUri("clickhouse://reader@localhost") shouldBe ClickHouse("localhost", 9000, 8123, "reader", "")
+    }
+
+    "refuse a URI that names no host, or one that is neither a native nor an HTTP address" in {
+      (the[IllegalArgumentException] thrownBy ClickHouse.fromUri("localhost:9000")).getMessage should include("localhost:9000")
+      (the[IllegalArgumentException] thrownBy ClickHouse.fromUri("jdbc://localhost:9000")).getMessage shouldBe
+        "jdbc://localhost:9000 is neither a clickhouse:// nor an http:// address"
+    }
+  }
