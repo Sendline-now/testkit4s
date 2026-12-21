@@ -8,7 +8,9 @@ we can agree on the shape before you write it.
 ## Building
 
 You need `JDK 25` and `sbt`. Docker is needed only for the integration tests. The build compiles to `Java 17` class
-files; `TESTKIT4S_TEST_JAVA_HOME` runs the unit tests on another JDK, as the CI job for the oldest JVMs does.
+files; `TESTKIT4S_TEST_JAVA_HOME` runs the unit tests on another JDK, as the CI jobs for Java 17 and 21 do. The build
+reads it when it loads, and an sbt server that is already running keeps the value it started with, so run
+`sbt shutdown` before you change it.
 
 ```bash
 sbt Test/compile    # everything, with warnings as errors
