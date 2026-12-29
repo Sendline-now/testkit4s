@@ -7,7 +7,7 @@ object Dependencies {
 
     val testcontainers = "2.0.5"
 
-    val catsEffect3       = "3.7.1"
+    val catsEffect3       = "3.7.2"
     val catsEffectTesting = "1.8.0"
 
     val zio = "2.1.28"
