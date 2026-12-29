@@ -37,7 +37,7 @@ final case class ValkeyContainer(image: String = ValkeyContainer.image, startupT
 
 object ValkeyContainer:
 
-  val image: String = "valkey/valkey:8.1.10-alpine"
+  val image: String = "valkey/valkey:8.1.13-alpine"
   val port: Int     = 6379
 
   val default: ValkeyContainer = ValkeyContainer()

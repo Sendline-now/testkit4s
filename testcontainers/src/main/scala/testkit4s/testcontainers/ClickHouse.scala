@@ -55,7 +55,7 @@ final case class ClickHouseContainer(image: String = ClickHouseContainer.image, 
 
 object ClickHouseContainer:
 
-  val image: String    = "clickhouse/clickhouse-server:26.8.67.13"
+  val image: String    = "clickhouse/clickhouse-server:26.8.79.8"
   val nativePort: Int  = 9000
   val httpPort: Int    = 8123
   val user: String     = "default"

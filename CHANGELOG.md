@@ -4,6 +4,13 @@
 
 Notable changes per release.
 
+## Unreleased
+
+### Dependencies
+
+- `ClickHouseContainer` starts ClickHouse 26.8.79.8 and `ValkeyContainer` Valkey 8.1.13.
+- cats-effect 3.7.2. The build uses sbt 2.1.4.
+
 ## 0.2.1
 
 ### Changed

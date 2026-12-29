@@ -48,7 +48,7 @@ The container's last lines:
 service got. A pattern that the service never logs is the common cause.
 
 ```text
-cache is unavailable: valkey/valkey:8.1.10-alpine did not start: Timed out waiting for log output matching '.*Ready to accept connection\..*'
+cache is unavailable: valkey/valkey:8.1.13-alpine did not start: Timed out waiting for log output matching '.*Ready to accept connection\..*'
 The container's last lines:
   7:M 19 Dec 2026 14:18:09.063 * Running mode=standalone, port=6379.
   7:M 19 Dec 2026 14:18:09.063 * Server initialized

@@ -53,7 +53,7 @@ runners in CI.
 
 | module | built against |
 | --- | --- |
-| `testkit4s-cats` | `cats-effect` 3.7.1 |
+| `testkit4s-cats` | `cats-effect` 3.7.2 |
 | `testkit4s-zio` | `zio` 2.1.28 |
 | `testkit4s-kyo` | `kyo` 1.0.0-RC7 |
 | `testkit4s-rapid` | `rapid` 2.10.0 |
@@ -70,8 +70,8 @@ tag of the same image usually works; pass it with `withImage`.
 | service | default image |
 | --- | --- |
 | `MongoContainer` | `mongo:8.2` |
-| `ClickHouseContainer` | `clickhouse/clickhouse-server:26.8.67.13` |
-| `ValkeyContainer` | `valkey/valkey:8.1.10-alpine` |
+| `ClickHouseContainer` | `clickhouse/clickhouse-server:26.8.79.8` |
+| `ValkeyContainer` | `valkey/valkey:8.1.13-alpine` |
 
 ## Release history
 
