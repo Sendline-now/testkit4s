@@ -5,6 +5,7 @@ import java.net.{InetSocketAddress, Socket, URI}
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 
 import scala.util.Using
+import scala.concurrent.duration.*
 
 import org.bson.Document
 import com.mongodb.client.MongoClients
@@ -57,3 +58,21 @@ object Probes:
       .withLabelFilter(Map("testkit4s.service" -> service, "org.testcontainers.sessionId" -> DockerClientFactory.SESSION_ID).asJava)
       .exec()
       .size
+
+  def kill(containerId: String): Unit =
+    val docker = DockerClientFactory.instance().client()
+    docker.killContainerCmd(containerId).exec()
+    eventually(require(docker.inspectContainerCmd(containerId).exec().getState.getRunning != java.lang.Boolean.TRUE, s"$containerId still runs"))
+
+  def eventually(check: => Any): Unit =
+    val deadline = 20.seconds.fromNow
+    var passed   = false
+    while !passed do
+      try
+        check: Unit
+        passed = true
+      catch
+        case failure: Exception =>
+          if deadline.isOverdue()
+          then throw failure
+          Thread.sleep(100)

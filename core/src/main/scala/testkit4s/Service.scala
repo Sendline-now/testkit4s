@@ -38,7 +38,10 @@ object Service:
           case failure: Throwable =>
             running.stop()
             throw failure
-      Running(mapped)(running.stop())
+      new Running[B]:
+        val value: B                = mapped
+        def stop(): Unit            = running.stop()
+        override def alive: Boolean = running.alive
 
     override private[testkit4s] def acquireIn(registry: Registry, lifetime: Lifetime): Lease[B] = source.acquireIn(registry, lifetime).map(f)
 

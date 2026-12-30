@@ -7,6 +7,7 @@ import scala.util.control.NonFatal
 
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.utility.DockerImageName
+import com.github.dockerjava.api.exception.NotFoundException
 import org.testcontainers.containers.{ContainerLaunchException, GenericContainer}
 import org.testcontainers.containers.wait.strategy.{Wait, WaitStrategy, WaitStrategyTarget}
 
@@ -29,6 +30,23 @@ private[testcontainers] object Containers:
     def markReady(): Unit = ready = true
 
     def logsOfFailure: Option[String] = lastWords
+
+    def alive: Boolean =
+      try java.lang.Boolean.TRUE == getCurrentContainerInfo.getState.getRunning
+      catch
+        case _: NotFoundException => false
+        case NonFatal(_)          => true
+
+    def obituary: Option[String] =
+      try
+        val state = getCurrentContainerInfo.getState
+        Option.when(java.lang.Boolean.TRUE != state.getRunning) {
+          val memory = if java.lang.Boolean.TRUE == state.getOOMKilled then ", killed for using more memory than it may" else ""
+          s"exited with code ${state.getExitCodeLong}$memory${lastLines(Some(getLogs))}"
+        }
+      catch
+        case _: NotFoundException => Some("its container is gone")
+        case NonFatal(_)          => None
 
     override def stop(): Unit =
       if !ready && getContainerId != null
@@ -73,31 +91,37 @@ private[testcontainers] object Containers:
 
   def start[A](service: String, spec: ContainerSpec)(prepare: StartedContainer => A): Running[A] =
     requireDocker(service, dockerAvailable)
-    val box   = configured(service, spec)
+    val box      = configured(service, spec)
     try box.start()
     catch
       case NonFatal(failure) =>
         box.stop()
         throw ServiceUnavailable(service, reason(spec.image, failure, box.logsOfFailure), Some(failure))
     box.markReady()
-    val value =
+    val prepared =
       try prepare(started(box))
       catch
         case failure: Throwable =>
           box.stop()
           throw failure
-    Running(value)(box.stop())
+    new Running[A]:
+      val value: A                = prepared
+      override def alive: Boolean = box.alive
+      def stop(): Unit            =
+        box.obituary.foreach(how => Console.err.println(s"testkit4s: $service stopped by itself during the run: ${spec.image} $how"))
+        box.stop()
   end start
 
   def reason(image: String, failure: Throwable, logs: Option[String]): String =
     val messages = Iterator.iterate(failure)(_.getCause).takeWhile(_ != null).take(16).flatMap(cause => Option(cause.getMessage)).toList
     val why      = messages.find(message => !Wrappers.exists(message.startsWith)).orElse(messages.lastOption).getOrElse(failure.getClass.getName)
-    val said     = logs.map(_.linesIterator.map(_.stripTrailing).filter(_.nonEmpty).toList.takeRight(LogLines))
-    val shown    = said match
+    s"$image did not start: ${why.strip}${lastLines(logs)}"
+
+  def lastLines(logs: Option[String]): String =
+    logs.map(_.linesIterator.map(_.stripTrailing).filter(_.nonEmpty).toList.takeRight(LogLines)) match
       case None        => ""
       case Some(Nil)   => "\nThe container logged nothing."
       case Some(lines) => lines.mkString("\nThe container's last lines:\n  ", "\n  ", "")
-    s"$image did not start: ${why.strip}$shown"
 
   def configured(service: String, spec: ContainerSpec): Box =
     val box = Box(DockerImageName.parse(spec.image))

@@ -111,7 +111,7 @@ private[testkit4s] object Registry:
   private enum Step:
     case Use(running: Running[Any])
     case Wait(done: CountDownLatch)
-    case Start(done: CountDownLatch)
+    case Start(done: CountDownLatch, dead: Option[Running[Any]])
 
   final class Entry(patience: FiniteDuration):
 
@@ -124,12 +124,18 @@ private[testkit4s] object Registry:
     def isRunning: Boolean = synchronized(state.isInstanceOf[State.Started])
 
     def startOnce(service: Service[Any]): Any =
+      var dead  = Option.empty[Running[Any]]
       var value = Option.empty[Any]
       while value.isEmpty do
-        step(service) match
-          case Step.Use(running) => value = Some(running.value)
-          case Step.Wait(done)   => done.await()
-          case Step.Start(done)  => value = Some(start(service, done))
+        step(service, dead) match
+          case Step.Use(running)      =>
+            if alive(running)
+            then value = Some(running.value)
+            else dead = Some(running)
+          case Step.Wait(done)        => done.await()
+          case Step.Start(done, gone) =>
+            gone.foreach(quietly)
+            value = Some(start(service, done))
       value.get
 
     def stop(): Unit =
@@ -149,18 +155,22 @@ private[testkit4s] object Registry:
       starting.foreach(_.await(patience.toMillis, TimeUnit.MILLISECONDS))
       running.foreach(_.stop())
 
-    private def step(service: Service[Any]): Step =
+    private def step(service: Service[Any], dead: Option[Running[Any]]): Step =
       synchronized {
         state match
-          case State.Started(running)  => Step.Use(running)
-          case State.Starting(done, _) => Step.Wait(done)
-          case State.Stopped           => throw ServiceUnavailable(service.name, Stopped)
-          case State.Failed(first)     => throw ServiceUnavailable(first.service, s"it failed to start earlier in this run: ${first.reason}", Option(first.getCause))
-          case State.Idle              =>
-            val done = CountDownLatch(1)
-            state = State.Starting(done, Thread.currentThread)
-            Step.Start(done)
+          case State.Started(running) if dead.exists(_ eq running) => claim(dead)
+          case State.Started(running)                              => Step.Use(running)
+          case State.Starting(done, _)                             => Step.Wait(done)
+          case State.Idle                                          => claim(None)
+          case State.Stopped                                       => throw ServiceUnavailable(service.name, Stopped)
+          case State.Failed(first)                                 =>
+            throw ServiceUnavailable(first.service, s"it failed to start earlier in this run: ${first.reason}", Option(first.getCause))
       }
+
+    private def claim(dead: Option[Running[Any]]): Step =
+      val done = CountDownLatch(1)
+      state = State.Starting(done, Thread.currentThread)
+      Step.Start(done, dead)
 
     private def start(service: Service[Any], done: CountDownLatch): Any =
       val outcome   =
@@ -196,6 +206,10 @@ private[testkit4s] object Registry:
         case _: InterruptedException | _: InterruptedIOException | _: ClosedByInterruptException => true
         case _                                                                                   => false
       }
+
+    private def alive(running: Running[Any]): Boolean =
+      try running.alive
+      catch case NonFatal(_) => false
 
     private def quietly(running: Running[Any]): Unit =
       try running.stop()
