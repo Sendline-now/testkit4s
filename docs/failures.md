@@ -9,7 +9,8 @@ What a service that cannot start looks like, and how each test framework reports
 * [How each framework reports it](#how-each-framework-reports-it)
 * [Catching it in your own code](#catching-it-in-your-own-code)
 * [A start that is interrupted](#a-start-that-is-interrupted)
-* [A value read too early or too late](#a-value-read-too-early-or-too-late)
+* [A value read too early](#a-value-read-too-early)
+* [A value read too late](#a-value-read-too-late)
 
 ## Never a skip
 
@@ -174,7 +175,7 @@ That is what a time limit does when it interrupts the test's thread, as `ThreadS
 what a timeout does on `Kyo`, `rapid` and `ox`. On `cats-effect` and `ZIO` a timeout waits for the start instead.
 [Runtimes](runtimes.md#a-timeout-around-a-start) has the details.
 
-## A value read too early or too late
+## A value read too early
 
 `ServiceSuite` and `ServiceFixture` start their services in `beforeAll`. Reading one while the suite is being built
 is a mistake in the test, and fails with an `IllegalStateException`:
@@ -186,7 +187,10 @@ mongo is read before the suite started it; read it inside a test, not while the 
 Read the value inside a test, or in a `lazy val`. A service from `lazyService` or `ServiceFixture.lazily` follows
 the same rule: it starts on the first read inside a test, not on a read while the suite is built.
 
-A read after the suite has ended, for example from a `Future` that outlived its test, fails too:
+## A value read too late
+
+A read after the suite has ended, for example from a `Future` that outlived its test, fails with an
+`IllegalStateException` as well:
 
 ```text
 mongo is read after the suite ended and let go of it
