@@ -71,12 +71,14 @@ private[testcontainers] object Containers:
       waiting.setDaemon(true)
       waiting.start()
       var gone            = 0
-      while !settled(outcome) do
-        gone = if target.isRunning then 0 else gone + 1
-        if gone == 2 && !outcome.isDone
-        then
-          waiting.interrupt()
-          throw ContainerLaunchException("The container exited before it was ready")
+      try
+        while !settled(outcome) do
+          gone = if target.isRunning then 0 else gone + 1
+          if gone == 2 && !outcome.isDone
+          then throw ContainerLaunchException("The container exited before it was ready")
+      finally
+        if !outcome.isDone
+        then waiting.interrupt()
     end waitUntilReady
 
     private def settled(outcome: CompletableFuture[Unit]): Boolean =
@@ -94,15 +96,17 @@ private[testcontainers] object Containers:
     val box      = configured(service, spec)
     try box.start()
     catch
-      case NonFatal(failure) =>
-        box.stop()
-        throw ServiceUnavailable(service, reason(spec.image, failure, box.logsOfFailure), Some(failure))
+      case failure: Throwable =>
+        val stopping = stopped(box)
+        val thrown   = if NonFatal(failure) then ServiceUnavailable(service, reason(spec.image, failure, box.logsOfFailure), Some(failure)) else failure
+        stopping.foreach(thrown.addSuppressed)
+        throw thrown
     box.markReady()
     val prepared =
       try prepare(started(box))
       catch
         case failure: Throwable =>
-          box.stop()
+          stopped(box).foreach(failure.addSuppressed)
           throw failure
     new Running[A]:
       val value: A                = prepared
@@ -147,6 +151,16 @@ private[testcontainers] object Containers:
   def requireDocker(service: String, available: => Boolean): Unit =
     if !available
     then throw ServiceUnavailable(service, "Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on")
+
+  private def stopped(box: Box): Option[Throwable] =
+    val interrupted = Thread.interrupted()
+    try
+      box.stop()
+      None
+    catch case NonFatal(failure) => Some(failure)
+    finally
+      if interrupted
+      then Thread.currentThread.interrupt()
 
   private def started(box: Box): StartedContainer =
     new StartedContainer:

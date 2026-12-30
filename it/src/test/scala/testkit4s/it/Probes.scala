@@ -64,6 +64,8 @@ object Probes:
     docker.killContainerCmd(containerId).exec()
     eventually(require(docker.inspectContainerCmd(containerId).exec().getState.getRunning != java.lang.Boolean.TRUE, s"$containerId still runs"))
 
+  def threads(name: String): Int = Thread.getAllStackTraces.keySet.asScala.count(_.getName == name)
+
   def eventually(check: => Any): Unit =
     val deadline = 20.seconds.fromNow
     var passed   = false
