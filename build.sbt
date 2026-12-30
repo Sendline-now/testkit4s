@@ -2,7 +2,7 @@ import Dependencies.Versions
 
 lazy val requiredJdk = 25
 
-lazy val binaryCompatibleWith = Set.empty[String]
+lazy val binaryCompatibleWith = Set("1.0.0")
 
 lazy val checkedJdk: Int = {
   val running = sys.props.getOrElse("java.specification.version", "unknown")
