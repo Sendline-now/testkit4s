@@ -159,6 +159,8 @@ A service on `Lifetime.Run` stops when its JVM exits.
 * Without a fork, the JVM is sbt, and every `test` in that session loads the tests in a new class loader with a new
   registry. The first request of a run stops what the run before it left and no longer holds, so the containers of
   one run stay until the next run or until sbt exits. Two runs do not share a container.
+  Subprojects tested at the same time in that JVM look like two runs to each other: one may stop a container that no suite
+  of the other holds at that moment, and the next suite that asks gets a new one.
 
 Fork the tests that use containers. The same holds for any runner that keeps a JVM between runs.
 
