@@ -29,7 +29,7 @@ final case class ValkeyContainer(image: String = ValkeyContainer.image, startupT
     ContainerSpec(
       image = image,
       ports = List(ValkeyContainer.port),
-      readiness = Readiness.LogLine("(?s).*Ready to accept connections.*"),
+      readiness = Readiness.LogLine("Ready to accept connections"),
       startupTimeout = startupTimeout,
     )
 

@@ -100,13 +100,13 @@ final class FailsRatherThanSkipsItSpec extends AnyWordSpec, Matchers:
     }
 
     "say what the container waited for and show its last lines, when it starts but never gets ready" in {
-      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine(".*no such line.*"), startupTimeout = 5.seconds)
+      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine("no such line"), startupTimeout = 5.seconds)
       val service = ContainerService("never ready", waiting)(_ => ())
 
       val failure = the[ServiceUnavailable] thrownBy service.acquire(Lifetime.Suite).close()
 
       failure.getMessage should startWith(
-        s"never ready is unavailable: ${ValkeyContainer.image} did not start: Timed out waiting for log output matching '.*no such line.*'"
+        s"never ready is unavailable: ${ValkeyContainer.image} did not start: no line of its log matched 'no such line' within 5 seconds\n"
       )
       failure.getMessage should include("\nThe container's last lines:\n")
       failure.getMessage should include("Ready to accept connections")
@@ -127,13 +127,13 @@ final class FailsRatherThanSkipsItSpec extends AnyWordSpec, Matchers:
     }
 
     "suggest the variable under the reason and above the container's last lines, when the container ran" in {
-      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine(".*not a line of valkey.*"), startupTimeout = 5.seconds)
+      val waiting = ContainerSpec(ValkeyContainer.image, readiness = Readiness.LogLine("not a line of valkey"), startupTimeout = 5.seconds)
       val service = ContainerService("hinted", waiting)(_ => "").orExternal("TESTKIT4S_PROBE_HINTED_URI")(identity)
 
       val failure = the[ServiceUnavailable] thrownBy service.acquire(Lifetime.Suite).close()
 
       failure.reason.linesIterator.take(3).toList shouldBe List(
-        s"${ValkeyContainer.image} did not start: Timed out waiting for log output matching '.*not a line of valkey.*'",
+        s"${ValkeyContainer.image} did not start: no line of its log matched 'not a line of valkey' within 5 seconds",
         "Or set TESTKIT4S_PROBE_HINTED_URI to use one that is already running.",
         "The container's last lines:",
       )

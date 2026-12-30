@@ -25,7 +25,7 @@ final case class MongoContainer(
       image = image,
       ports = List(MongoContainer.port),
       command = replicaSet.fold(Nil)(set => List("--replSet", set, "--bind_ip_all")),
-      readiness = Readiness.LogLine("(?is).*waiting for connections.*"),
+      readiness = Readiness.LogLine("(?i)waiting for connections"),
       startupTimeout = startupTimeout,
     )
 

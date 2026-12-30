@@ -1,5 +1,7 @@
 package testkit4s.it
 
+import scala.concurrent.duration.*
+
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -28,7 +30,7 @@ final class GenericContainerItSpec extends AnyWordSpec, Matchers:
     }
 
     "start a Postgres once its log says twice that it is ready, and say what it logged when it exits without a password" in {
-      val spec     = ContainerSpec("postgres:18-alpine", ports = List(5432), readiness = Readiness.LogLine(".*database system is ready to accept connections.*", times = 2))
+      val spec     = ContainerSpec("postgres:18-alpine", ports = List(5432), readiness = Readiness.LogLine("database system is ready to accept connections", times = 2))
       val postgres = ContainerService("orders-db", spec.withEnv("POSTGRES_PASSWORD" -> "orders")) { container =>
         s"jdbc:postgresql://${container.host}:${container.port(5432)}/postgres"
       }
@@ -42,5 +44,19 @@ final class GenericContainerItSpec extends AnyWordSpec, Matchers:
       failure.getMessage should startWith("orders-db is unavailable: postgres:18-alpine did not start: ")
       failure.getMessage should include("exited with code 1")
       failure.getMessage should include("\nThe container's last lines:\n  Error: Database is uninitialized and superuser password is not specified.")
+    }
+
+    "take a pattern as a part of a line, also one that was written to match the whole line, and count the lines it asks for" in {
+      def valkey(name: String, readiness: Readiness) =
+        ContainerService(name, ContainerSpec(ValkeyContainer.image, ports = List(6379), readiness = readiness, startupTimeout = 5.seconds))(_.port(6379))
+
+      valkey("part of a line", Readiness.LogLine("Ready to accept")).acquire(Lifetime.Suite).close()
+      valkey("whole line", Readiness.LogLine("(?s).*Ready to accept connections.*")).acquire(Lifetime.Suite).close()
+      valkey("one of two", Readiness.LogLine("Ready to accept connections tcp|no such line")).acquire(Lifetime.Suite).close()
+      val failure = the[ServiceUnavailable] thrownBy valkey("twice", Readiness.LogLine("Ready to accept connections tcp", times = 2)).acquire(Lifetime.Suite)
+
+      failure.getMessage should startWith(
+        s"twice is unavailable: ${ValkeyContainer.image} did not start: fewer than 2 lines of its log matched 'Ready to accept connections tcp' within 5 seconds\n"
+      )
     }
   }

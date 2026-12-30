@@ -4,6 +4,7 @@ import java.time.Duration
 import java.util.concurrent.{CompletableFuture, ExecutionException, TimeUnit, TimeoutException}
 
 import scala.util.control.NonFatal
+import scala.concurrent.duration.FiniteDuration
 
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.utility.DockerImageName
@@ -18,10 +19,11 @@ import scala.jdk.CollectionConverters.given
 
 private[testcontainers] object Containers:
 
-  private val Wrappers = List("Container startup failed", "Retry limit hit", "Could not create/start container", "Can't get Docker image", "Timeout waiting for result")
-  private val NoDocker = "Could not find a valid Docker environment"
-  private val LogLines = 20
-  private val ExitPoll = Duration.ofMillis(250)
+  private val Wrappers   = List("Container startup failed", "Retry limit hit", "Could not create/start container", "Can't get Docker image", "Timeout waiting for result")
+  private val NoDocker   = "Could not find a valid Docker environment"
+  private val LogTimeout = "Timed out waiting for log output"
+  private val LogLines   = 20
+  private val ExitPoll   = Duration.ofMillis(250)
 
   final class Box(image: DockerImageName) extends GenericContainer[Box](image):
 
@@ -92,6 +94,19 @@ private[testcontainers] object Containers:
 
   end WhileRunning
 
+  final class LinesMatching(pattern: String, times: Int, timeout: Duration) extends WaitStrategy:
+
+    private val lines = Wait.forLogMessage(s".*(?:$pattern).*", times).withStartupTimeout(timeout)
+
+    def withStartupTimeout(other: Duration): WaitStrategy = LinesMatching(pattern, times, other)
+
+    def waitUntilReady(target: WaitStrategyTarget): Unit =
+      try lines.waitUntilReady(target)
+      catch
+        case failure: ContainerLaunchException if Option(failure.getMessage).exists(_.startsWith(LogTimeout)) =>
+          val few = if times == 1 then "no line" else s"fewer than $times lines"
+          throw ContainerLaunchException(s"$few of its log matched '$pattern' within ${FiniteDuration(timeout.toNanos, TimeUnit.NANOSECONDS).toCoarsest}", failure)
+
   def start[A](service: String, spec: ContainerSpec)(prepare: StartedContainer => A): Running[A] =
     requireDocker(service, dockerFailure)
     val box      = configured(service, spec)
@@ -142,7 +157,7 @@ private[testcontainers] object Containers:
   def waitStrategy(readiness: Readiness): WaitStrategy =
     readiness match
       case Readiness.Ports                    => Wait.forListeningPort()
-      case Readiness.LogLine(pattern, times)  => Wait.forLogMessage(pattern, times)
+      case Readiness.LogLine(pattern, times)  => LinesMatching(pattern, times, Duration.ofMinutes(1))
       case Readiness.Http(port, path, status) => Wait.forHttp(path).forPort(port).forStatusCode(status)
       case Readiness.Command(shell)           => Wait.forSuccessfulCommand(shell)
 
