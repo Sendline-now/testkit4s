@@ -238,8 +238,8 @@ stay, because [its modules can be shared](#keeping-a-testcontainers-scala-module
 libraryDependencies ++= Seq(
   "com.dimafeng" %% "testcontainers-scala-scalatest" % "0.44.1" % Test,
   "com.dimafeng" %% "testcontainers-scala-mongodb"   % "0.44.1" % Test,
-  "now.sendline" %% "testkit4s-testcontainers"       % "0.2.1"  % Test,
-  "now.sendline" %% "testkit4s-scalatest"            % "0.2.1"  % Test,
+  "now.sendline" %% "testkit4s-testcontainers"       % "1.0.0"  % Test,
+  "now.sendline" %% "testkit4s-scalatest"            % "1.0.0"  % Test,
 )
 
 Test / fork := true

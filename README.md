@@ -94,8 +94,8 @@ your own effect code.
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "testkit4s-testcontainers" % "0.2.1" % Test,
-  "now.sendline" %% "testkit4s-scalatest"      % "0.2.1" % Test,
+  "now.sendline" %% "testkit4s-testcontainers" % "1.0.0" % Test,
+  "now.sendline" %% "testkit4s-scalatest"      % "1.0.0" % Test,
 )
 
 Test / fork := true
