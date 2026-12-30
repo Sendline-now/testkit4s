@@ -296,6 +296,7 @@ too, or point the suites at services started there with `orExternal`.
 | [Lifetimes and sharing](docs/sharing.md) | know when a container starts and stops, and which suites share it |
 | [Test frameworks](docs/frameworks.md) | use `scalatest`, `munit`, `weaver` or `zio-test`, with one service or several |
 | [Runtimes](docs/runtimes.md) | use a service from `cats-effect`, `ZIO`, `Kyo` or `rapid` code |
+| [Coming from testcontainers-scala](docs/coming-from-testcontainers-scala.md) | move suites one at a time, or share a `testcontainers-scala` container |
 | [Failures](docs/failures.md) | read a failure and know how each framework reports it |
 | [CI and running services](docs/ci.md) | run the same suites where the databases already run, or where Docker is elsewhere |
 
@@ -334,6 +335,7 @@ Choose `testcontainers-scala` when you need one of its many modules and a contai
 `testkit4s` when many suites need the same few services, when the suites are written for several frameworks or
 runtimes, or when the same suites also have to run against databases that a pipeline provides. The two can be used in
 one build: `ContainerSpec` describes any image, and `Service` wraps anything that starts and stops.
+[Coming from testcontainers-scala](docs/coming-from-testcontainers-scala.md) shows how.
 
 ## Contributing
 

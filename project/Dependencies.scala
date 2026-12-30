@@ -21,6 +21,8 @@ object Dependencies {
     val weaver    = "0.13.2"
 
     val mongo = "5.17.0"
+
+    val testcontainersScala = "0.44.1"
   }
 
   object Docker {
@@ -56,6 +58,15 @@ object Dependencies {
 
   object Clients {
     val mongoSync = "org.mongodb" % "mongodb-driver-sync" % Versions.mongo
+  }
+
+  object TestcontainersScala {
+    val scalatest  = "com.dimafeng" %% "testcontainers-scala-scalatest"  % Versions.testcontainersScala
+    val munit      = "com.dimafeng" %% "testcontainers-scala-munit"      % Versions.testcontainersScala
+    val mongo      = "com.dimafeng" %% "testcontainers-scala-mongodb"    % Versions.testcontainersScala
+    val postgresql = "com.dimafeng" %% "testcontainers-scala-postgresql" % Versions.testcontainersScala
+
+    val all: Seq[ModuleID] = Seq(scalatest, munit, mongo, postgresql)
   }
 
   object Testing {
