@@ -12,9 +12,9 @@ import testkit4s.{Lease, Lifetime, Running, Service, ServiceKey, ServiceUnavaila
 
 private[testkit4s] final class Registry(exit: Registry.Exit = Registry.Exit.Jvm(), patience: FiniteDuration = 10.seconds):
 
-  private val entries = mutable.LinkedHashMap.empty[ServiceKey, Registry.Entry]
-  private var watched = false
-  private var exiting = false
+  private val entries                            = mutable.LinkedHashMap.empty[ServiceKey, Registry.Entry]
+  private var watch: Option[Registry.Exit.Watch] = None
+  private var exiting                            = false
 
   def acquire[A](service: Service[A], lifetime: Lifetime): Lease[A] = service.acquireIn(this, lifetime)
 
@@ -29,6 +29,21 @@ private[testkit4s] final class Registry(exit: Registry.Exit = Registry.Exit.Jvm(
       exiting = true
     }
     stopAll()
+
+  def retire(): Boolean =
+    val idle = synchronized {
+      if entries.values.forall(_.holders == 0)
+      then
+        val watching = watch
+        watch = None
+        Some((watching, drain()))
+      else None
+    }
+    idle.foreach { (watching, stopping) =>
+      watching.foreach(_.cancel())
+      stop(stopping)
+    }
+    idle.nonEmpty
 
   private[testkit4s] def hold[A](service: Service[A], lifetime: Lifetime): Lease[A] =
     val entry = enter(service)
@@ -47,14 +62,14 @@ private[testkit4s] final class Registry(exit: Registry.Exit = Registry.Exit.Jvm(
     synchronized {
       if exiting
       then throw ServiceUnavailable(service.name, Registry.Exiting)
-      if !watched
+      if watch.isEmpty
       then
-        try exit.watch(this)
-        catch
-          case failure: IllegalStateException =>
-            exiting = true
-            throw ServiceUnavailable(service.name, Registry.Exiting, Some(failure))
-        watched = true
+        watch =
+          try Some(exit.watch(this))
+          catch
+            case failure: IllegalStateException =>
+              exiting = true
+              throw ServiceUnavailable(service.name, Registry.Exiting, Some(failure))
       val entry = entries.getOrElseUpdate(service.key, Registry.Entry(patience))
       entry.holders += 1
       entry
@@ -94,12 +109,55 @@ private[testkit4s] object Registry:
   val Stopped = "it was stopped while it was starting"
 
   trait Exit:
-    def watch(registry: Registry): Unit
+    def watch(registry: Registry): Exit.Watch
 
   object Exit:
 
-    final class Jvm extends Exit:
-      def watch(registry: Registry): Unit = Runtime.getRuntime.addShutdownHook(Thread(() => registry.shutdown(), "testkit4s-exit"))
+    val EarlierRun = "testkit4s-run"
+
+    trait Watch:
+      def cancel(): Unit
+
+    final class Jvm(runs: String = EarlierRun) extends Exit:
+
+      private var asked = false
+
+      def watch(registry: Registry): Watch =
+        val atExit = Thread(() => registry.shutdown(), "testkit4s-exit")
+        Runtime.getRuntime.addShutdownHook(atExit)
+        val run    = Run(registry, atExit, runs)
+        run.setDaemon(true)
+        run.start()
+        if !asked
+        then
+          asked = true
+          threads(run.getThreadGroup).filter(thread => thread.getName == runs && (thread ne run)).foreach(_.interrupt())
+        run
+
+      private def threads(group: ThreadGroup): List[Thread] =
+        val root  = Iterator.iterate(group)(_.getParent).takeWhile(_ != null).toList.last
+        val found = new Array[Thread](root.activeCount * 2 + 16)
+        found.take(root.enumerate(found, true)).toList
+
+    end Jvm
+
+    private final class Run(registry: Registry, atExit: Thread, runs: String) extends Thread(runs), Watch:
+
+      @volatile private var canceled = false
+
+      override def run(): Unit =
+        while !canceled do
+          try Thread.sleep(Long.MaxValue)
+          catch case _: InterruptedException => if !canceled then registry.retire(): Unit
+
+      def cancel(): Unit =
+        canceled = true
+        if Thread.currentThread ne this
+        then interrupt()
+        try Runtime.getRuntime.removeShutdownHook(atExit): Unit
+        catch case _: IllegalStateException => ()
+
+  end Exit
 
   private enum State:
     case Idle

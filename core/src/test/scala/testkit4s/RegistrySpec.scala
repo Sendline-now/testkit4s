@@ -300,12 +300,17 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
 object RegistrySpec:
 
   object NoExit extends Registry.Exit:
-    def watch(registry: Registry): Unit = ()
+    def watch(registry: Registry): Registry.Exit.Watch = () => ()
 
   final class RecordingExit extends Registry.Exit:
-    val actions                         = ListBuffer.empty[() => Unit]
-    def watch(registry: Registry): Unit = actions += (() => registry.shutdown()): Unit
-    def run(): Unit                     = actions.foreach(_())
+    val actions  = ListBuffer.empty[() => Unit]
+    var canceled = 0
+
+    def watch(registry: Registry): Registry.Exit.Watch =
+      actions += (() => registry.shutdown()): Unit
+      () => canceled += 1
+
+    def run(): Unit = actions.foreach(_())
 
   final class Counting(val name: String, startTakes: FiniteDuration = Duration.Zero) extends Service[Int]:
     val starts = AtomicInteger(0)

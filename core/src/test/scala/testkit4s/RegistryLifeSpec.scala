@@ -11,10 +11,13 @@ import org.scalatest.matchers.should.Matchers
 
 import testkit4s.internal.Registry
 
+import scala.jdk.CollectionConverters.given
+
 final class RegistryLifeSpec extends AnyWordSpec, Matchers:
 
   import RegistrySpec.*
   import RegistryLifeSpec.*
+  import RegistryCancellationSpec.eventually
 
   "A service that died after it had started" should {
 
@@ -71,7 +74,93 @@ final class RegistryLifeSpec extends AnyWordSpec, Matchers:
     }
   }
 
+  "A registry in a JVM that outlives its run" should {
+
+    "stop its services when a later run begins, if no suite holds one of them" in {
+      val exit     = RecordingExit()
+      val registry = Registry(exit)
+      val service  = Counting("mongo")
+
+      registry.acquire(service, Lifetime.Run).close()
+
+      registry.retire() shouldBe true
+      service.stops.get shouldBe 1
+      exit.canceled shouldBe 1
+      registry.running shouldBe empty
+    }
+
+    "keep its services when a later run begins while a suite still holds one" in {
+      val exit     = RecordingExit()
+      val registry = Registry(exit)
+      val service  = Counting("mongo")
+
+      val lease = registry.acquire(service, Lifetime.Run)
+
+      registry.retire() shouldBe false
+      service.stops.get shouldBe 0
+      exit.canceled shouldBe 0
+      lease.close()
+    }
+
+    "start a service again and watch for the end of the JVM again, when a suite asks after a later run stopped it" in {
+      val exit     = RecordingExit()
+      val registry = Registry(exit)
+      val service  = Counting("mongo")
+
+      registry.acquire(service, Lifetime.Run).close()
+      registry.retire() shouldBe true
+
+      registry.acquire(service, Lifetime.Run).value shouldBe 2
+      exit.actions should have size 2
+    }
+
+    "be told by the next registry of the JVM, which is how a run in a new class loader ends the one before it" in {
+      val runs    = "testkit4s-run-told"
+      val earlier = Registry(Registry.Exit.Jvm(runs))
+      val later   = Registry(Registry.Exit.Jvm(runs))
+      val first   = Counting("mongo")
+      val second  = Counting("mongo")
+
+      try
+        earlier.acquire(first, Lifetime.Run).close()
+        later.acquire(second, Lifetime.Run).close()
+
+        eventually(first.stops.get shouldBe 1)
+        earlier.running shouldBe empty
+        later.running should have size 1
+      finally
+        earlier.retire(): Unit
+        later.retire(): Unit
+      second.stops.get shouldBe 1
+      eventually(threads(runs) shouldBe 0)
+    }
+
+    "not be stopped in return by the run it has ended, when that one is asked again" in {
+      val runs    = "testkit4s-run-returned"
+      val earlier = Registry(Registry.Exit.Jvm(runs))
+      val later   = Registry(Registry.Exit.Jvm(runs))
+      val first   = Counting("mongo")
+      val second  = Counting("mongo")
+
+      try
+        earlier.acquire(first, Lifetime.Run).close()
+        later.acquire(second, Lifetime.Run).close()
+        eventually(first.stops.get shouldBe 1)
+
+        earlier.acquire(first, Lifetime.Run).close()
+        Thread.sleep(200)
+
+        second.stops.get shouldBe 0
+        earlier.running should have size 1
+      finally
+        earlier.retire(): Unit
+        later.retire(): Unit
+    }
+  }
+
 object RegistryLifeSpec:
+
+  def threads(name: String): Int = Thread.getAllStackTraces.keySet.asScala.count(_.getName == name)
 
   final class Mortal(val name: String, startTakes: FiniteDuration = Duration.Zero, startsAtMost: Int = Int.MaxValue) extends Service[Int]:
     val starts = AtomicInteger(0)
