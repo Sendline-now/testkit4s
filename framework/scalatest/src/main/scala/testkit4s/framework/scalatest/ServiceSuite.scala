@@ -37,7 +37,19 @@ trait ServiceSuite extends BeforeAndAfterAll:
 
   override protected def afterAll(): Unit =
     try super.afterAll()
-    finally wanted.reverseIterator.foreach(_.release())
+    finally releaseAll()
+
+  private def releaseAll(): Unit =
+    val failures = wanted.reverseIterator.flatMap { held =>
+      try
+        held.release()
+        None
+      catch case NonFatal(failure) => Some(failure)
+    }.toList
+    failures.headOption.foreach { first =>
+      failures.drop(1).foreach(first.addSuppressed)
+      throw first
+    }
 
   private def releaseQuietly(held: Held[?], failure: Throwable): Unit =
     try held.release()
