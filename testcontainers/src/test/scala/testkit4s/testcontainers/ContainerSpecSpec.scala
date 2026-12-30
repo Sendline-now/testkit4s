@@ -40,6 +40,13 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       failure.getMessage shouldBe "mongo is unavailable: Testcontainers could not use Docker: Status 404: pull access denied for testcontainers/ryuk"
     }
 
+    "take what the suite sets on the Testcontainers container itself, after what the spec says" in {
+      val box = Containers.configured("web", ContainerSpec("nginx:1.29").withEnv("MODE" -> "test"), _.withNetworkAliases("web").withEnv("MODE", "configured"))
+
+      box.getNetworkAliases.asScala should contain("web")
+      box.getEnvMap.asScala.toMap shouldBe Map("MODE" -> "configured")
+    }
+
     "keep the image's own command when the spec names none" in {
       Containers.configured("web", ContainerSpec("nginx:1.29")).getCommandParts shouldBe empty
     }

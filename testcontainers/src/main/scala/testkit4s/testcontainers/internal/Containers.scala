@@ -32,6 +32,8 @@ private[testcontainers] object Containers:
 
     def markReady(): Unit = ready = true
 
+    def failWhenItExits(): Unit = waitingFor(WhileRunning(getWaitStrategy)): Unit
+
     def logsOfFailure: Option[String] = lastWords
 
     def alive: Boolean =
@@ -107,9 +109,9 @@ private[testcontainers] object Containers:
           val few = if times == 1 then "no line" else s"fewer than $times lines"
           throw ContainerLaunchException(s"$few of its log matched '$pattern' within ${FiniteDuration(timeout.toNanos, TimeUnit.NANOSECONDS).toCoarsest}", failure)
 
-  def start[A](service: String, spec: ContainerSpec)(prepare: StartedContainer => A): Running[A] =
+  def start[A](service: String, spec: ContainerSpec, configure: GenericContainer[?] => Any)(prepare: StartedContainer => A): Running[A] =
     requireDocker(service, dockerFailure)
-    val box      = configured(service, spec)
+    val box      = configured(service, spec, configure)
     try box.start()
     catch
       case failure: Throwable =>
@@ -144,14 +146,16 @@ private[testcontainers] object Containers:
       case Some(Nil)   => "\nThe container logged nothing."
       case Some(lines) => lines.mkString("\nThe container's last lines:\n  ", "\n  ", "")
 
-  def configured(service: String, spec: ContainerSpec): Box =
+  def configured(service: String, spec: ContainerSpec, configure: GenericContainer[?] => Any = _ => ()): Box =
     val box = Box(DockerImageName.parse(spec.image))
     box.withExposedPorts(spec.ports.map(Integer.valueOf)*): Unit
     box.withEnv(spec.env.asJava): Unit
     box.withLabels(Map("testkit4s.service" -> service).asJava): Unit
     if spec.command.nonEmpty
     then box.withCommand(spec.command*): Unit
-    box.waitingFor(WhileRunning(waitStrategy(spec.readiness)).withStartupTimeout(Duration.ofMillis(spec.startupTimeout.toMillis))): Unit
+    box.waitingFor(waitStrategy(spec.readiness).withStartupTimeout(Duration.ofMillis(spec.startupTimeout.toMillis))): Unit
+    configure(box): Unit
+    box.failWhenItExits()
     box
 
   def waitStrategy(readiness: Readiness): WaitStrategy =
