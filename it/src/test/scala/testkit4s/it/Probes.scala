@@ -1,7 +1,9 @@
 package testkit4s.it
 
+import java.io.File
+import java.nio.file.Path
 import java.nio.charset.StandardCharsets
-import java.net.{InetSocketAddress, Socket, URI}
+import java.net.{InetSocketAddress, Socket, URI, URLClassLoader}
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 
 import scala.util.Using
@@ -63,6 +65,16 @@ object Probes:
     val docker = DockerClientFactory.instance().client()
     docker.killContainerCmd(containerId).exec()
     eventually(require(docker.inspectContainerCmd(containerId).exec().getState.getRunning != java.lang.Boolean.TRUE, s"$containerId still runs"))
+
+  def inAnotherJvm(main: String, environment: (String, String)*): String =
+    val loaders   = Iterator.iterate(getClass.getClassLoader)(_.getParent).takeWhile(_ != null).collect { case loader: URLClassLoader => loader }
+    val classPath = loaders.flatMap(_.getURLs).map(url => Path.of(url.toURI).toString).mkString(File.pathSeparator)
+    val command   = ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString, "-cp", classPath, main).redirectErrorStream(true)
+    environment.foreach((name, value) => command.environment.put(name, value): Unit)
+    val process   = command.start()
+    val said      = String(process.getInputStream.readAllBytes(), StandardCharsets.UTF_8)
+    process.waitFor(): Unit
+    said
 
   def threads(name: String): Int = Thread.getAllStackTraces.keySet.asScala.count(_.getName == name)
 

@@ -19,6 +19,7 @@ import scala.jdk.CollectionConverters.given
 private[testcontainers] object Containers:
 
   private val Wrappers = List("Container startup failed", "Retry limit hit", "Could not create/start container", "Can't get Docker image", "Timeout waiting for result")
+  private val NoDocker = "Could not find a valid Docker environment"
   private val LogLines = 20
   private val ExitPoll = Duration.ofMillis(250)
 
@@ -92,7 +93,7 @@ private[testcontainers] object Containers:
   end WhileRunning
 
   def start[A](service: String, spec: ContainerSpec)(prepare: StartedContainer => A): Running[A] =
-    requireDocker(service, dockerAvailable)
+    requireDocker(service, dockerFailure)
     val box      = configured(service, spec)
     try box.start()
     catch
@@ -116,10 +117,11 @@ private[testcontainers] object Containers:
         box.stop()
   end start
 
-  def reason(image: String, failure: Throwable, logs: Option[String]): String =
+  def reason(image: String, failure: Throwable, logs: Option[String]): String = s"$image did not start: ${why(failure)}${lastLines(logs)}"
+
+  def why(failure: Throwable): String =
     val messages = Iterator.iterate(failure)(_.getCause).takeWhile(_ != null).take(16).flatMap(cause => Option(cause.getMessage)).toList
-    val why      = messages.find(message => !Wrappers.exists(message.startsWith)).orElse(messages.lastOption).getOrElse(failure.getClass.getName)
-    s"$image did not start: ${why.strip}${lastLines(logs)}"
+    messages.find(message => !Wrappers.exists(message.startsWith)).orElse(messages.lastOption).getOrElse(failure.getClass.getName).strip
 
   def lastLines(logs: Option[String]): String =
     logs.map(_.linesIterator.map(_.stripTrailing).filter(_.nonEmpty).toList.takeRight(LogLines)) match
@@ -144,13 +146,19 @@ private[testcontainers] object Containers:
       case Readiness.Http(port, path, status) => Wait.forHttp(path).forPort(port).forStatusCode(status)
       case Readiness.Command(shell)           => Wait.forSuccessfulCommand(shell)
 
-  def dockerAvailable: Boolean =
-    try DockerClientFactory.instance().isDockerAvailable
-    catch case _: Throwable => false
+  def dockerFailure: Option[Throwable] =
+    try
+      DockerClientFactory.instance().client(): Unit
+      None
+    catch case NonFatal(failure) => Some(failure)
 
-  def requireDocker(service: String, available: => Boolean): Unit =
-    if !available
-    then throw ServiceUnavailable(service, "Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on")
+  def requireDocker(service: String, failure: Option[Throwable]): Unit =
+    failure.foreach { cause =>
+      val absent = Option(cause.getMessage).exists(_.startsWith(NoDocker))
+      val reason =
+        if absent then "Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on" else s"Testcontainers could not use Docker: ${why(cause)}"
+      throw ServiceUnavailable(service, reason, Some(cause))
+    }
 
   private def stopped(box: Box): Option[Throwable] =
     val interrupted = Thread.interrupted()

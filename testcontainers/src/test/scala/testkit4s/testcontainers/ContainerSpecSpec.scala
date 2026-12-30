@@ -23,11 +23,21 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       box.getLabels.asScala.get("testkit4s.service") shouldBe Some("web")
     }
 
-    "fail with the service's name and a way out when Docker is not reachable" in {
-      val failure = the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", available = false)
+    "fail with the service's name and a way out when Testcontainers finds no Docker" in {
+      val found   = IllegalStateException("Could not find a valid Docker environment. Please see logs and check configuration")
+      val failure = the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", Some(found))
 
       failure.getMessage shouldBe "mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on"
-      noException should be thrownBy Containers.requireDocker("mongo", available = true)
+      failure.getCause shouldBe found
+      noException should be thrownBy Containers.requireDocker("mongo", None)
+    }
+
+    "say what went wrong when Docker is there and Testcontainers still cannot use it" in {
+      val denied  = RuntimeException("Status 404: pull access denied for testcontainers/ryuk\n")
+      val failure =
+        the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", Some(RuntimeException("Can't get Docker image: RemoteDockerImage(ryuk)", denied)))
+
+      failure.getMessage shouldBe "mongo is unavailable: Testcontainers could not use Docker: Status 404: pull access denied for testcontainers/ryuk"
     }
 
     "keep the image's own command when the spec names none" in {
