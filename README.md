@@ -34,6 +34,7 @@ If testkit4s saves you time, a ⭐ on GitHub helps other Scala developers find i
 * [Requirements](#requirements)
 * [Limitations](#limitations)
 * [How it compares](#how-it-compares)
+* [Adopters](#adopters)
 * [Contributing](#contributing)
 * [License](#license)
 
@@ -349,6 +350,12 @@ Choose `testcontainers-scala` when you need one of its many modules and a contai
 runtimes, or when the same suites also have to run against databases that a pipeline provides. The two can be used in
 one build: `ContainerSpec` describes any image, and `Service` wraps anything that starts and stops.
 [Coming from testcontainers-scala](docs/coming-from-testcontainers-scala.md) shows how.
+
+## Adopters
+
+* [Sendline](https://sendline.now)
+
+Do your tests run on testkit4s? Open a pull request adding your company to this list.
 
 ## Contributing
 
