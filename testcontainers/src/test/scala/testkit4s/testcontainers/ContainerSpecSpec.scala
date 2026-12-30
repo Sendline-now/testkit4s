@@ -109,8 +109,15 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
 
     "be read from a redis URI, with the default port when the URI names none" in {
       Valkey.fromUri("redis://localhost:16379") shouldBe Valkey("localhost", 16379)
-      Valkey.fromUri("redis://cache.internal") shouldBe Valkey("cache.internal", 6379)
+      Valkey.fromUri("redis://cache.internal").port shouldBe 6379
       Valkey("localhost", 16379).uri shouldBe "redis://localhost:16379"
+    }
+
+    "keep the URI as it was given, with its password, its TLS scheme and its database" in {
+      val secured = Valkey.fromUri("rediss://:s3cret@cache.internal:6380/2")
+
+      secured.uri shouldBe "rediss://:s3cret@cache.internal:6380/2"
+      (secured.host, secured.port) shouldBe (("cache.internal", 6380))
     }
 
     "refuse a URI that names no host" in {
