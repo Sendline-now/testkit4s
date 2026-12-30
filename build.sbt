@@ -160,6 +160,15 @@ lazy val rapid = project
   )
   .dependsOn(core)
 
+lazy val ox = project
+  .in(file("runtime/ox"))
+  .settings(commonSettings)
+  .settings(
+    name := "testkit4s-ox",
+    libraryDependencies += Dependencies.Ox.oxCore,
+  )
+  .dependsOn(core)
+
 lazy val runtime = project
   .in(file("runtime"))
   .settings(commonSettings)
@@ -169,6 +178,7 @@ lazy val runtime = project
     zio,
     kyo,
     rapid,
+    ox,
   )
 
 lazy val scalatest = project
@@ -243,6 +253,7 @@ lazy val it = project
     zio,
     kyo,
     rapid,
+    ox,
     scalatest,
     munit,
     weaver,
