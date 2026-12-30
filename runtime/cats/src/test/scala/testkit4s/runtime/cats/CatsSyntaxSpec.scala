@@ -1,6 +1,9 @@
 package testkit4s.runtime.cats
 
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+
+import scala.concurrent.duration.*
 
 import cats.effect.IO
 import org.scalatest.wordspec.AsyncWordSpec
@@ -30,6 +33,22 @@ final class CatsSyntaxSpec extends AsyncWordSpec, AsyncIOSpec, Matchers:
       broken.resource[IO]().use(IO.pure).attempt.map {
         case Left(failure: ServiceUnavailable) => failure.getMessage shouldBe "cats-broken is unavailable: no docker"
         case other                             => fail(s"expected ServiceUnavailable, got $other")
+      }
+    }
+
+    "let a start finish that a timeout gave up on, and let go of the service then, so that nothing stays held" in {
+      val starts = AtomicInteger(0)
+      val stops  = AtomicInteger(0)
+      val slow   = Service("cats-slow") {
+        starts.incrementAndGet()
+        Thread.sleep(500)
+        Running("up")(stops.incrementAndGet(): Unit)
+      }
+
+      slow.resource[IO](Lifetime.Suite).use(IO.pure).timeout(100.millis).attempt.map { outcome =>
+        outcome.left.map(_.getClass) shouldBe Left(classOf[TimeoutException])
+        starts.get shouldBe 1
+        stops.get shouldBe 1
       }
     }
   }

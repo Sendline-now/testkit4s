@@ -33,6 +33,7 @@ object TestServices:
 `orExternal(variable)(read)` decides when the suite asks:
 
 * With the variable set and not blank, the suite gets `read(value)`. No container starts and Docker is not needed.
+  Spaces and line ends around the value are dropped first, as a secret pasted into a pipeline often ends with one.
 * Without it, the container starts as usual.
 
 The suites do not change. On a laptop they start containers, and in a pipeline that provides databases they use
@@ -44,9 +45,17 @@ container, because a pipeline that sets the variable means it.
 
 ## Reading the address
 
-`read` turns the variable's value into what the suites expect. `Mongo(_)` takes a connection string as it is,
-`Valkey.fromUri` reads `redis://host:port`, and `ClickHouse.fromUri` reads `clickhouse://host:port` or
-`http://host:port`:
+`read` turns the variable's value into what the suites expect:
+
+| service | `read` | the value it takes |
+| --- | --- | --- |
+| `MongoContainer` | `Mongo(_)` | a connection string, as it is |
+| `ValkeyContainer` | `Valkey.fromUri` | a `redis://` or `rediss://` address |
+| `ClickHouseContainer` | `ClickHouse.fromUri` | `clickhouse://host:port`, `tcp://host:port` or `http://host:port` |
+| `OpenSearchContainer` | `OpenSearch(_)` | the URL, as it is |
+| `SurrealContainer` | `Surreal.fromUri` | `ws://host:port` or `http://host:port` |
+
+[Ready-made services](services.md) says what each of them makes of the address.
 
 ```scala
 import testkit4s.testcontainers.{ClickHouse, ClickHouseContainer}
@@ -56,7 +65,7 @@ val clickHouse = ClickHouseContainer.default.orExternal("REPORTS_CLICKHOUSE_URI"
 
 A ClickHouse address names one port, and the handle has two. `clickhouse://` and `tcp://` name the native port, and
 `http://` names the HTTP port. The other one is ClickHouse's standard port, 8123 or 9000. The user and the password
-come from the address, as in `clickhouse://reader:secret@host:9000`, and are `default` with no password otherwise.
+are those of the address, as in `clickhouse://reader:secret@host:9000`, and `default` with no password otherwise.
 When the variable holds only a port, build the address around it:
 
 ```scala
@@ -106,8 +115,9 @@ their addresses with `orExternal`.
 ## What stays behind
 
 Nothing, in a forked test run. Containers stop when the test JVM exits, and if that JVM is killed, Testcontainers'
-cleanup container removes them soon after. Every container carries the label `testkit4s.service` with the service's
-name:
+cleanup container removes them soon after. Where that cleanup container is switched off with
+`TESTCONTAINERS_RYUK_DISABLED=true`, a JVM that exits still stops its containers, and one that is killed leaves them.
+Every container carries the label `testkit4s.service` with the service's name:
 
 ```bash
 docker ps --filter label=testkit4s.service

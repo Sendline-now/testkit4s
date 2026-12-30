@@ -41,6 +41,8 @@ final class CheckoutSpec extends AnyWordSpec, Matchers, ServiceSuite:
 * The handle's `apply()` and `value` give the running service inside a test.
 * Services start in `beforeAll` in the order they were declared, and are released in `afterAll` in reverse.
 * A suite with a `beforeAll` of its own calls `super.beforeAll()` first. After that call its services are running.
+* With `OneInstancePerTest` or `ParallelTestExecution` every test runs in an instance of the suite of its own. That
+  instance holds the suite's services while its test runs, so the handles work there too.
 
 ## munit
 

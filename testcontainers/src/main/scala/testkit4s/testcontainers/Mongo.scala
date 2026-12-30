@@ -10,6 +10,7 @@ final case class MongoContainer(
     image: String = MongoContainer.image,
     replicaSet: Option[String] = None,
     startupTimeout: FiniteDuration = 2.minutes,
+    arguments: List[String] = Nil,
 ) extends Service[Mongo]:
 
   def name: String = replicaSet.fold("mongo")(set => s"mongo replica set $set")
@@ -20,12 +21,14 @@ final case class MongoContainer(
 
   def asReplicaSet(set: String = MongoContainer.replicaSetName): MongoContainer = copy(replicaSet = Some(set))
 
+  def withArguments(more: String*): MongoContainer = copy(arguments = arguments ++ more)
+
   def spec: ContainerSpec =
     ContainerSpec(
       image = image,
       ports = List(MongoContainer.port),
-      command = replicaSet.fold(Nil)(set => List("--replSet", set, "--bind_ip_all")),
-      readiness = Readiness.LogLine("(?is).*waiting for connections.*"),
+      command = replicaSet.fold(Nil)(set => List("--replSet", set, "--bind_ip_all")) ++ arguments,
+      readiness = Readiness.LogLine("(?i)waiting for connections"),
       startupTimeout = startupTimeout,
     )
 

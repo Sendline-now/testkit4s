@@ -1,7 +1,7 @@
 package testkit4s
 
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{CountDownLatch, Executors, TimeUnit}
 
 import scala.concurrent.duration.*
 import scala.concurrent.{Await, ExecutionContext, Future}
@@ -82,11 +82,35 @@ final class SlotSpec extends AnyWordSpec, Matchers:
       val service = Counting("slot outside")
       val slot    = Slot(service, Lifetime.Suite, onFirstRead = true, "read it inside a test")
 
-      an[IllegalStateException] should be thrownBy slot.read()
+      (the[IllegalStateException] thrownBy slot.read()).getMessage shouldBe "slot outside is read before the suite started it; read it inside a test"
       slot.begin()
       slot.end()
-      an[IllegalStateException] should be thrownBy slot.read()
+      (the[IllegalStateException] thrownBy slot.read()).getMessage shouldBe "slot outside is read after the suite ended and let go of it"
       service.starts.get shouldBe 0
+    }
+
+    "let a test that waits for it be interrupted, while another test of the suite is still starting it" in {
+      val entered = CountDownLatch(1)
+      val release = CountDownLatch(1)
+      val slow    = Service("slot slow", "slot slow") {
+        entered.countDown()
+        RegistryCancellationSpec.awaitUninterrupted(release)
+        Running(1)(())
+      }
+      val slot    = Slot(slow, Lifetime.Suite, onFirstRead = true, "read it inside a test")
+
+      slot.begin()
+      val first  = RegistryCancellationSpec.inThread(Lease(slot.read(), () => ()))
+      entered.await(10, TimeUnit.SECONDS) shouldBe true
+      val second = RegistryCancellationSpec.inThread(Lease(slot.read(), () => ()))
+      Thread.sleep(100)
+
+      try
+        second.thread.interrupt()
+        Await.result(second.outcome, 5.seconds).failed.get shouldBe an[InterruptedException]
+      finally release.countDown()
+      Await.result(first.outcome, 10.seconds).get.value shouldBe 1
+      slot.end()
     }
   }
 

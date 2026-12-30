@@ -11,6 +11,8 @@ trait Service[+A]:
 
 object Service:
 
+  def apply[A](serviceName: String)(starting: => Running[A]): Service[A] = apply(serviceName, serviceName)(starting)
+
   def apply[A](serviceName: String, serviceKey: String)(starting: => Running[A]): Service[A] =
     new Service[A]:
       val name: String             = serviceName
@@ -24,7 +26,14 @@ object Service:
     def orExternal(variable: String, environment: Environment = Environment.system)(read: String => A): Service[A] =
       External(service, variable, environment, read)
 
+    def instance(label: String): Service[A] = Instance(service, label)
+
     def acquire(lifetime: Lifetime = Lifetime.Run): Lease[A] = Services.acquire(service, lifetime)
+
+  private final class Instance[A](source: Service[A], label: String) extends Service[A]:
+    def name: String             = s"${source.name} ($label)"
+    override def key: ServiceKey = ServiceKey(s"${source.key.value} ($label)")
+    def start(): Running[A]      = source.start()
 
   private final class Mapped[A, B](source: Service[A], f: A => B) extends Service[B]:
     def name: String             = source.name
@@ -38,7 +47,10 @@ object Service:
           case failure: Throwable =>
             running.stop()
             throw failure
-      Running(mapped)(running.stop())
+      new Running[B]:
+        val value: B                = mapped
+        def stop(): Unit            = running.stop()
+        override def alive: Boolean = running.alive
 
     override private[testkit4s] def acquireIn(registry: Registry, lifetime: Lifetime): Lease[B] = source.acquireIn(registry, lifetime).map(f)
 

@@ -164,12 +164,8 @@ object ComingFromTestcontainersScalaSpec:
       ),
     ) { db => s"${db.host}:${db.port(5432)}" }
 
-    val emptyMongo = ContainerService(
-      "mongo for one test",
-      MongoContainer.default.spec,
-    ) { mongo =>
-      s"mongodb://${mongo.host}:${mongo.port(27017)}"
-    }
+    val emptyMongo =
+      MongoContainer.default.instance("one test")
 
     @DoNotDiscover
     final class EmptySpec extends AnyFunSuite:
@@ -178,7 +174,7 @@ object ComingFromTestcontainersScalaSpec:
         val mongo =
           Services.acquire(emptyMongo, Lifetime.Suite)
 
-        try assert(Orders(mongo.value).count == 0)
+        try assert(Orders(mongo.value.uri).count == 0)
         finally mongo.close()
       }
 
@@ -237,7 +233,7 @@ object ComingFromTestcontainersScalaSpec:
         shared("postgres", PostgreSQLContainer.Def(DockerImageName.parse("postgres:18-alpine")))
 
       private def shared(name: String, definition: ContainerDef): Service[definition.Container] =
-        Service(name, name) {
+        Service(name) {
           val container = definition.start()
           Running(container)(container.stop())
         }

@@ -2,7 +2,7 @@ import Dependencies.Versions
 
 lazy val requiredJdk = 25
 
-lazy val binaryCompatibleWith = Set("0.1.0", "0.2.0")
+lazy val binaryCompatibleWith = Set.empty[String]
 
 lazy val checkedJdk: Int = {
   val running = sys.props.getOrElse("java.specification.version", "unknown")
@@ -53,7 +53,7 @@ lazy val commonSettings = olderJdkSettings ++ Seq(
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/testkit4s/")),
   description            := "Real services for Scala 3 tests: one container per run, every runtime, every test framework",
-  version                := "0.2.1",
+  version                := "1.0.0",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,
@@ -160,6 +160,15 @@ lazy val rapid = project
   )
   .dependsOn(core)
 
+lazy val ox = project
+  .in(file("runtime/ox"))
+  .settings(commonSettings)
+  .settings(
+    name := "testkit4s-ox",
+    libraryDependencies += Dependencies.Ox.oxCore,
+  )
+  .dependsOn(core)
+
 lazy val runtime = project
   .in(file("runtime"))
   .settings(commonSettings)
@@ -169,6 +178,7 @@ lazy val runtime = project
     zio,
     kyo,
     rapid,
+    ox,
   )
 
 lazy val scalatest = project
@@ -243,6 +253,7 @@ lazy val it = project
     zio,
     kyo,
     rapid,
+    ox,
     scalatest,
     munit,
     weaver,

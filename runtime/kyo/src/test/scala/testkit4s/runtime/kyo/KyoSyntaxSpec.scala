@@ -6,7 +6,7 @@ import scala.concurrent.duration.*
 
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
-import kyo.{Abort, AllowUnsafe, Duration, KyoApp, Result, Scope, Sync}
+import kyo.{Abort, AllowUnsafe, Async, Duration, KyoApp, Result, Scope, Sync, Timeout}
 
 import testkit4s.{Lifetime, Running, Service, ServiceUnavailable}
 
@@ -33,5 +33,21 @@ final class KyoSyntaxSpec extends AnyWordSpec, Matchers:
       }
 
       Sync.Unsafe.evalOrThrow(KyoApp.runAndBlock(Duration.fromScala(10.seconds))(outcome)) shouldBe "kyo-broken is unavailable: no docker"
+    }
+
+    "end a start that a timeout interrupts, and start the service for the next scope that asks" in {
+      val attempts = AtomicInteger(0)
+      val slow     = Service("kyo-slow") {
+        if attempts.incrementAndGet() == 1
+        then Thread.sleep(60000)
+        Running(attempts.get)(())
+      }
+      val timed    = Abort.run[Throwable](Async.timeout(Duration.fromScala(200.millis))(Scope.run(slow.scoped(Lifetime.Suite)))).map {
+        case Result.Failure(_: Timeout) => "timed out"
+        case other                      => s"unexpected $other"
+      }
+
+      Sync.Unsafe.evalOrThrow(KyoApp.runAndBlock(Duration.fromScala(10.seconds))(timed)) shouldBe "timed out"
+      Sync.Unsafe.evalOrThrow(KyoApp.runAndBlock(Duration.fromScala(10.seconds))(Scope.run(slow.scoped(Lifetime.Suite)))) shouldBe 2
     }
   }

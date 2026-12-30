@@ -2,7 +2,7 @@ package testkit4s.runtime.zio
 
 import java.util.concurrent.atomic.AtomicInteger
 
-import zio.{Exit, Runtime, Unsafe, ZIO}
+import zio.{Duration, Exit, Runtime, Unsafe, ZIO}
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -33,6 +33,20 @@ final class ZioSyntaxSpec extends AnyWordSpec, Matchers:
       val service = Service("zio-layer", "zio-layer")(Running(42)(stops.incrementAndGet(): Unit))
 
       run(ZIO.service[Int].provideLayer(service.layer(Lifetime.Suite))) shouldBe Exit.succeed(42)
+      stops.get shouldBe 1
+    }
+
+    "let a start finish that a timeout gave up on, and let go of the service then, so that nothing stays held" in {
+      val starts = AtomicInteger(0)
+      val stops  = AtomicInteger(0)
+      val slow   = Service("zio-slow") {
+        starts.incrementAndGet()
+        Thread.sleep(500)
+        Running("up")(stops.incrementAndGet(): Unit)
+      }
+
+      run(ZIO.scoped(slow.scoped(Lifetime.Suite)).timeout(Duration.fromMillis(100))) shouldBe Exit.succeed(None)
+      starts.get shouldBe 1
       stops.get shouldBe 1
     }
   }

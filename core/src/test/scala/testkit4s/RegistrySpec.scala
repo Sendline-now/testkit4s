@@ -244,6 +244,13 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
       lease.close()
     }
 
+    "read the address without the blanks and the line end that a file or a CI secret leaves around it" in {
+      val registry = Registry(NoExit)
+      val service  = Counting("clickhouse").orExternal("CLICKHOUSE_PORT", Environment.of("CLICKHOUSE_PORT" -> " 9000\n"))(_.toInt)
+
+      registry.acquire(service, Lifetime.Run).value shouldBe 9000
+    }
+
     "start the container when the variable is unset or blank" in {
       val registry = Registry(NoExit)
       val counting = Counting("mongo")
@@ -300,12 +307,17 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
 object RegistrySpec:
 
   object NoExit extends Registry.Exit:
-    def register(action: () => Unit): Unit = ()
+    def watch(registry: Registry): Registry.Exit.Watch = () => ()
 
   final class RecordingExit extends Registry.Exit:
-    val actions                            = ListBuffer.empty[() => Unit]
-    def register(action: () => Unit): Unit = actions += action: Unit
-    def run(): Unit                        = actions.foreach(_())
+    val actions  = ListBuffer.empty[() => Unit]
+    var canceled = 0
+
+    def watch(registry: Registry): Registry.Exit.Watch =
+      actions += (() => registry.shutdown()): Unit
+      () => canceled += 1
+
+    def run(): Unit = actions.foreach(_())
 
   final class Counting(val name: String, startTakes: FiniteDuration = Duration.Zero) extends Service[Int]:
     val starts = AtomicInteger(0)

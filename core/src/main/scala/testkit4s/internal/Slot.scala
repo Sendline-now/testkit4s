@@ -6,35 +6,48 @@ private[testkit4s] final class Slot[A](service: Service[A], lifetime: Lifetime, 
 
   @volatile private var lease: Option[Lease[A]] = None
   private var open                              = false
+  private var ended                             = false
 
   def begin(): Unit =
     synchronized {
       open = true
-      if !onFirstRead
-      then lease = Some(Services.acquire(service, lifetime))
+      ended = false
     }
+    if !onFirstRead
+    then take(): Unit
 
   def read(): A =
     lease match
-      case Some(held) => held.value
-      case None       =>
-        synchronized {
-          lease match
-            case Some(held) => held.value
-            case None       =>
-              if onFirstRead && open
-              then
-                val held = Services.acquire(service, lifetime)
-                lease = Some(held)
-                held.value
-              else throw IllegalStateException(s"${service.name} is read before the suite started it; $unread")
-        }
+      case Some(held)          => held.value
+      case None if onFirstRead => take()
+      case None                => throw unreadable
 
   def end(): Unit =
     val held = synchronized {
       open = false
+      ended = true
       val current = lease
       lease = None
       current
     }
     held.foreach(_.close())
+
+  private def take(): A =
+    if !synchronized(open)
+    then throw unreadable
+    val mine = Services.acquire(service, lifetime)
+    val kept = synchronized {
+      if open && lease.isEmpty
+      then lease = Some(mine)
+      lease.filter(_ => open)
+    }
+    if !kept.exists(_ eq mine)
+    then mine.close()
+    kept.fold(throw unreadable)(_.value)
+
+  private def unreadable: IllegalStateException =
+    synchronized {
+      if ended
+      then IllegalStateException(s"${service.name} is read after the suite ended and let go of it")
+      else IllegalStateException(s"${service.name} is read before the suite started it; $unread")
+    }

@@ -3,6 +3,7 @@ package testkit4s
 trait Running[+A]:
   def value: A
   def stop(): Unit
+  def alive: Boolean = true
 
 object Running:
 

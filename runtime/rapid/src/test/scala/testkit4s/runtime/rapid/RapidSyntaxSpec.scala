@@ -1,6 +1,9 @@
 package testkit4s.runtime.rapid
 
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+
+import scala.concurrent.duration.*
 
 import rapid.Task
 import org.scalatest.wordspec.AnyWordSpec
@@ -32,5 +35,17 @@ final class RapidSyntaxSpec extends AnyWordSpec, Matchers:
       val broken = Service[String]("rapid-broken", "rapid-broken")(throw IllegalStateException("no docker"))
 
       the[ServiceUnavailable] thrownBy broken.use()(Task.pure).sync() should have message "rapid-broken is unavailable: no docker"
+    }
+
+    "end a start that a timeout interrupts, and start the service for the next task that asks" in {
+      val attempts = AtomicInteger(0)
+      val slow     = Service("rapid-slow") {
+        if attempts.incrementAndGet() == 1
+        then Thread.sleep(60000)
+        Running(attempts.get)(())
+      }
+
+      a[TimeoutException] should be thrownBy slow.use(Lifetime.Suite)(Task.pure).timeout(200.millis).sync()
+      slow.use(Lifetime.Suite)(Task.pure).sync() shouldBe 2
     }
   }

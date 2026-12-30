@@ -23,11 +23,28 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       box.getLabels.asScala.get("testkit4s.service") shouldBe Some("web")
     }
 
-    "fail with the service's name and a way out when Docker is not reachable" in {
-      val failure = the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", available = false)
+    "fail with the service's name and a way out when Testcontainers finds no Docker" in {
+      val found   = IllegalStateException("Could not find a valid Docker environment. Please see logs and check configuration")
+      val failure = the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", Some(found))
 
       failure.getMessage shouldBe "mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on"
-      noException should be thrownBy Containers.requireDocker("mongo", available = true)
+      failure.getCause shouldBe found
+      noException should be thrownBy Containers.requireDocker("mongo", None)
+    }
+
+    "say what went wrong when Docker is there and Testcontainers still cannot use it" in {
+      val denied  = RuntimeException("Status 404: pull access denied for testcontainers/ryuk\n")
+      val failure =
+        the[testkit4s.ServiceUnavailable] thrownBy Containers.requireDocker("mongo", Some(RuntimeException("Can't get Docker image: RemoteDockerImage(ryuk)", denied)))
+
+      failure.getMessage shouldBe "mongo is unavailable: Testcontainers could not use Docker: Status 404: pull access denied for testcontainers/ryuk"
+    }
+
+    "take what the suite sets on the Testcontainers container itself, after what the spec says" in {
+      val box = Containers.configured("web", ContainerSpec("nginx:1.29").withEnv("MODE" -> "test"), _.withNetworkAliases("web").withEnv("MODE", "configured"))
+
+      box.getNetworkAliases.asScala should contain("web")
+      box.getEnvMap.asScala.toMap shouldBe Map("MODE" -> "configured")
     }
 
     "keep the image's own command when the spec names none" in {
@@ -92,6 +109,14 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       MongoContainer.singleNodeReplicaSet.name shouldBe "mongo replica set rs0"
     }
 
+    "pass further arguments to mongod, after those of the replica set" in {
+      val testCommands = List("--setParameter", "enableTestCommands=1")
+
+      MongoContainer.default.withArguments(testCommands*).spec.command shouldBe testCommands
+      MongoContainer.singleNodeReplicaSet.withArguments(testCommands*).spec.command shouldBe List("--replSet", "rs0", "--bind_ip_all") ++ testCommands
+      MongoContainer.default.withArguments(testCommands*).key should not be MongoContainer.default.key
+    }
+
     "share a container only between services described the same way" in {
       MongoContainer.default.key shouldBe MongoContainer().key
       MongoContainer.default.key should not be MongoContainer.singleNodeReplicaSet.key
@@ -103,14 +128,29 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       ClickHouseContainer.default.spec.env shouldBe Map("CLICKHOUSE_SKIP_USER_SETUP" -> "1")
       ClickHouseContainer.default.spec.readiness shouldBe Readiness.Http(8123, "/ping")
     }
+
+    "let the image set up ClickHouse's user when the suite asks for a user or a password of its own" in {
+      val secured = ClickHouseContainer.default.withCredentials("default", "test")
+
+      secured.spec.env shouldBe Map("CLICKHOUSE_USER" -> "default", "CLICKHOUSE_PASSWORD" -> "test")
+      ClickHouseContainer.default.withCredentials("reader", "").spec.env shouldBe Map("CLICKHOUSE_USER" -> "reader", "CLICKHOUSE_PASSWORD" -> "")
+      secured.key should not be ClickHouseContainer.default.key
+    }
   }
 
   "A Valkey address" should {
 
     "be read from a redis URI, with the default port when the URI names none" in {
       Valkey.fromUri("redis://localhost:16379") shouldBe Valkey("localhost", 16379)
-      Valkey.fromUri("redis://cache.internal") shouldBe Valkey("cache.internal", 6379)
+      Valkey.fromUri("redis://cache.internal").port shouldBe 6379
       Valkey("localhost", 16379).uri shouldBe "redis://localhost:16379"
+    }
+
+    "keep the URI as it was given, with its password, its TLS scheme and its database" in {
+      val secured = Valkey.fromUri("rediss://:s3cret@cache.internal:6380/2")
+
+      secured.uri shouldBe "rediss://:s3cret@cache.internal:6380/2"
+      (secured.host, secured.port) shouldBe (("cache.internal", 6380))
     }
 
     "refuse a URI that names no host" in {

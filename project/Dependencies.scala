@@ -16,6 +16,8 @@ object Dependencies {
 
     val rapid = "2.10.0"
 
+    val ox = "1.1.3"
+
     val scalatest = "3.2.20"
     val munit     = "1.3.7"
     val weaver    = "0.13.2"
@@ -48,6 +50,10 @@ object Dependencies {
   object Rapid {
     val rapidCore = "com.outr" %% "rapid-core" % Versions.rapid
     val rapidTest = "com.outr" %% "rapid-test" % Versions.rapid
+  }
+
+  object Ox {
+    val oxCore = "com.softwaremill.ox" %% "core" % Versions.ox
   }
 
   object Frameworks {

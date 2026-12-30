@@ -14,8 +14,8 @@ Which modules to add, the first suite line by line, and what happens when it run
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "testkit4s-testcontainers" % "0.2.1" % Test,
-  "now.sendline" %% "testkit4s-scalatest"      % "0.2.1" % Test,
+  "now.sendline" %% "testkit4s-testcontainers" % "1.0.0" % Test,
+  "now.sendline" %% "testkit4s-scalatest"      % "1.0.0" % Test,
 )
 
 Test / fork := true
@@ -23,12 +23,11 @@ Test / fork := true
 
 `testkit4s-testcontainers` has the services. The second module is the one for your test framework:
 `testkit4s-scalatest`, `testkit4s-munit`, `testkit4s-weaver` or `testkit4s-zio-test`. The last two bring the runtime
-module they need. Add `testkit4s-cats`, `testkit4s-zio`, `testkit4s-kyo` or `testkit4s-rapid` yourself only when your
-own code acquires a service, as [Runtimes](runtimes.md) shows.
+module they need. Add `testkit4s-cats`, `testkit4s-zio`, `testkit4s-kyo`, `testkit4s-rapid` or `testkit4s-ox` yourself
+only when your own code acquires a service, as [Runtimes](runtimes.md) shows.
 
 `Test / fork := true` matters. A service on `Lifetime.Run` stops when its JVM exits. In a forked run that is the end
-of `sbt test`. Without a fork the JVM is sbt itself: the containers stay until you leave sbt, and every `test` in the
-session starts new ones, because sbt loads the tests in a new class loader each time.
+of `sbt test`. [Forked and unforked tests](sharing.md#forked-and-unforked-tests) says what happens without a fork.
 
 Docker has to be running. [CI and running services](ci.md) covers a machine where it is somewhere else.
 
@@ -108,6 +107,6 @@ is a `munit` or a `zio-test` suite.
 
 ## Where to go next
 
-* [MongoDB, ClickHouse and Valkey](services.md) for a replica set, another image and the other services.
+* [Ready-made services](services.md) for a replica set, another image and the other services.
 * [Your own container](containers.md) for an image that is not ready-made.
 * [Test frameworks](frameworks.md) for `munit`, `weaver` and `zio-test`.

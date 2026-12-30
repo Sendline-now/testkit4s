@@ -6,15 +6,16 @@ import scala.concurrent.duration.*
 
 import testkit4s.{Running, Service, ServiceKey}
 
-final case class Valkey(host: String, port: Int):
-  def uri: String = s"redis://$host:$port"
+final case class Valkey(host: String, port: Int, uri: String)
 
 object Valkey:
+
+  def apply(host: String, port: Int): Valkey = Valkey(host, port, s"redis://$host:$port")
 
   def fromUri(uri: String): Valkey =
     val parsed = URI.create(uri)
     require(parsed.getHost != null, s"$uri names no host")
-    Valkey(parsed.getHost, if parsed.getPort == -1 then ValkeyContainer.port else parsed.getPort)
+    Valkey(parsed.getHost, if parsed.getPort == -1 then ValkeyContainer.port else parsed.getPort, uri)
 
 final case class ValkeyContainer(image: String = ValkeyContainer.image, startupTimeout: FiniteDuration = 1.minute) extends Service[Valkey]:
 
@@ -28,7 +29,7 @@ final case class ValkeyContainer(image: String = ValkeyContainer.image, startupT
     ContainerSpec(
       image = image,
       ports = List(ValkeyContainer.port),
-      readiness = Readiness.LogLine("(?s).*Ready to accept connections.*"),
+      readiness = Readiness.LogLine("Ready to accept connections"),
       startupTimeout = startupTimeout,
     )
 
