@@ -154,8 +154,9 @@ is built for every suite and is not closed by `testkit4s`.
 
 A service on `Lifetime.Run` stops when its JVM exits.
 
-* With `Test / fork := true`, that JVM is the forked one. The containers are gone when `sbt test` returns. sbt forks
-  one JVM per subproject, so each subproject has its own containers.
+* With `Test / fork := true`, that JVM is the forked one. sbt does not wait for it to exit, so the last containers
+  disappear a second or two after `sbt test` returns. sbt forks one JVM per subproject, so each subproject has its own
+  containers.
 * Without a fork, the JVM is sbt, and every `test` in that session loads the tests in a new class loader with a new
   registry. The first request of a run stops what the run before it left and no longer holds, so the containers of
   one run stay until the next run or until sbt exits. Two runs do not share a container.
