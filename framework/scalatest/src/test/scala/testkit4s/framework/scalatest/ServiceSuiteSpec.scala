@@ -8,7 +8,7 @@ import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.events.{Event, SuiteAborted, TestFailed, TestSucceeded}
-import org.scalatest.{Args, DoNotDiscover, Reporter, Suite}
+import org.scalatest.{Args, DoNotDiscover, OneInstancePerTest, ParallelTestExecution, Reporter, Suite}
 
 import testkit4s.{Lifetime, Running, Service}
 
@@ -40,6 +40,26 @@ final class ServiceSuiteSpec extends AnyWordSpec, Matchers:
     }
   }
 
+  "A suite that runs every test in an instance of its own" should {
+
+    "hand each test the services the suite started, with OneInstancePerTest" in {
+      val events = eventsOf(InstancePerTest())
+
+      events.collect { case failed: TestFailed => failed.message } shouldBe empty
+      events.collect { case passed: TestSucceeded => passed.testName } shouldBe List("reads the service", "reads it and the lazy one")
+      (perTest.starts.get, perTest.stops.get) shouldBe ((1, 1))
+      perTestLazy.starts.get shouldBe perTestLazy.stops.get
+    }
+
+    "hand each test the services the suite started, with ParallelTestExecution" in {
+      val events = eventsOf(InParallel())
+
+      events.collect { case failed: TestFailed => failed.message } shouldBe empty
+      events.collect { case passed: TestSucceeded => passed.testName }.sorted shouldBe List("reads the service", "reads the service again")
+      (parallel.starts.get, parallel.stops.get) shouldBe ((1, 1))
+    }
+  }
+
 object ServiceSuiteSpec:
 
   final class Counting(val name: String, stopFails: Boolean = false) extends Service[Int]:
@@ -58,6 +78,9 @@ object ServiceSuiteSpec:
   val stopsBeforeStubborn = Counting("declared before stubborn")
   val stubborn            = Counting("stubborn", stopFails = true)
   val tooEarly            = Counting("too early")
+  val perTest             = Counting("per test")
+  val perTestLazy         = Counting("per test, lazy")
+  val parallel            = Counting("parallel")
 
   def eventsOf(suite: Suite): List[Event] =
     val events   = ListBuffer.empty[Event]
@@ -87,3 +110,16 @@ object ServiceSuiteSpec:
     private val early = service(tooEarly, Lifetime.Suite)
     val read: Int     = early()
     test("never runs")(assert(read == 1))
+
+  @DoNotDiscover
+  final class InstancePerTest extends AnyFunSuite, ServiceSuite, OneInstancePerTest:
+    private val held = service(perTest, Lifetime.Suite)
+    private val late = lazyService(perTestLazy, Lifetime.Suite)
+    test("reads the service")(assert(held() == 1))
+    test("reads it and the lazy one")(assert(held() == 1 && late() > 0))
+
+  @DoNotDiscover
+  final class InParallel extends AnyFunSuite, ServiceSuite, ParallelTestExecution:
+    private val held = service(parallel, Lifetime.Suite)
+    test("reads the service")(assert(held() == 1))
+    test("reads the service again")(assert(held() == 1))

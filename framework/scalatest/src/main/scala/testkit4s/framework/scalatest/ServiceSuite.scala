@@ -3,7 +3,7 @@ package testkit4s.framework.scalatest
 import scala.util.control.NonFatal
 import scala.collection.mutable.ListBuffer
 
-import org.scalatest.{BeforeAndAfterAll, Suite}
+import org.scalatest.{Args, BeforeAndAfterAll, Status, Suite}
 
 import testkit4s.{Lifetime, Service}
 
@@ -22,7 +22,28 @@ trait ServiceSuite extends BeforeAndAfterAll:
     wanted += held
     held
 
+  abstract override def run(testName: Option[String], args: Args): Status =
+    if args.runTestInNewInstance
+    then
+      acquireAll()
+      val status =
+        try super.run(testName, args)
+        catch
+          case failure: Throwable =>
+            wanted.reverseIterator.foreach(held => releaseQuietly(held, failure))
+            throw failure
+      status.withAfterEffect(releaseAll())
+    else super.run(testName, args)
+
   override protected def beforeAll(): Unit =
+    acquireAll()
+    super.beforeAll()
+
+  override protected def afterAll(): Unit =
+    try super.afterAll()
+    finally releaseAll()
+
+  private def acquireAll(): Unit =
     val started = ListBuffer.empty[Held[?]]
     try
       wanted.foreach { held =>
@@ -30,14 +51,9 @@ trait ServiceSuite extends BeforeAndAfterAll:
         started += held
       }
     catch
-      case NonFatal(failure) =>
+      case failure: Throwable =>
         started.reverseIterator.foreach(held => releaseQuietly(held, failure))
         throw failure
-    super.beforeAll()
-
-  override protected def afterAll(): Unit =
-    try super.afterAll()
-    finally releaseAll()
 
   private def releaseAll(): Unit =
     val failures = wanted.reverseIterator.flatMap { held =>
