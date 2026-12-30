@@ -63,7 +63,7 @@ jobs:
         include:
           - java: "17"
             probe: core
-            modules: "core testcontainers cats zio"
+            modules: "core testcontainers cats zio scalatest"
           - java: "21"
             probe: rapid
             modules: "rapid ox"
