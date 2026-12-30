@@ -5,8 +5,8 @@ trait Environment:
 
 object Environment:
 
-  val system: Environment = variable => sys.env.get(variable).filter(_.trim.nonEmpty)
+  val system: Environment = variable => sys.env.get(variable).map(_.trim).filter(_.nonEmpty)
 
   def of(values: (String, String)*): Environment =
     val known = values.toMap
-    variable => known.get(variable).filter(_.trim.nonEmpty)
+    variable => known.get(variable).map(_.trim).filter(_.nonEmpty)

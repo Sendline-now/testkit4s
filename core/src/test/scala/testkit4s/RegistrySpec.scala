@@ -244,6 +244,13 @@ final class RegistrySpec extends AnyWordSpec, Matchers:
       lease.close()
     }
 
+    "read the address without the blanks and the line end that a file or a CI secret leaves around it" in {
+      val registry = Registry(NoExit)
+      val service  = Counting("clickhouse").orExternal("CLICKHOUSE_PORT", Environment.of("CLICKHOUSE_PORT" -> " 9000\n"))(_.toInt)
+
+      registry.acquire(service, Lifetime.Run).value shouldBe 9000
+    }
+
     "start the container when the variable is unset or blank" in {
       val registry = Registry(NoExit)
       val counting = Counting("mongo")
