@@ -25,7 +25,7 @@ sbt scalafmtAll     # format; CI checks it with scalafmtCheckAll
 | --- | --- |
 | `core` | `testkit4s-core`: services, lifetimes, leases and the registry |
 | `testcontainers` | `testkit4s-testcontainers`: containers and the ready-made services |
-| `runtime/{cats,zio,kyo,rapid}` | one module per effect runtime |
+| `runtime/{cats,zio,kyo,rapid,ox}` | one module per runtime |
 | `framework/{scalatest,munit,weaver,zio-test}` | one module per test framework |
 | `it` | integration tests, not published |
 

@@ -7,10 +7,10 @@
 
 # testkit4s
 
-Real services for `Scala 3` tests. A suite asks for `MongoDB`, `ClickHouse`, `Valkey` or any image you describe, and
-gets one that is running. Every suite in the run shares it, under `cats-effect`, `ZIO`, `Kyo` or `rapid`, and in
-`scalatest`, `munit`, `weaver` or `zio-test`. When a service cannot start, the suite fails and says why. It never
-quietly skips.
+Real services for `Scala 3` tests. A suite asks for `MongoDB`, `ClickHouse`, `Valkey`, `OpenSearch`, `SurrealDB` or
+any image you describe, and gets one that is running. Every suite in the run shares it, under `cats-effect`, `ZIO`,
+`Kyo`, `rapid` or `ox`, and in `scalatest`, `munit`, `weaver` or `zio-test`. When a service cannot start, the suite
+fails and says why. It never quietly skips.
 
 [![CI](https://github.com/sendline-now/testkit4s/actions/workflows/ci.yml/badge.svg)](https://github.com/sendline-now/testkit4s/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/now.sendline/testkit4s-core_3?color=blue)](https://central.sonatype.com/search?q=testkit4s)
@@ -59,27 +59,30 @@ asks for it, and every later suite gets the same instance, whatever framework an
   in every framework. The message names the service and the real reason: Docker is not reachable, the image cannot
   be pulled, the container exited, or it never got ready. For the last two it shows the container's last log lines.
   [When a service cannot start](#when-a-service-cannot-start) has an example.
+* **A service that died is started again.** A container that was killed or ran out of memory is not handed to the
+  next suite. The run says how it ended and starts a new one.
 * **Ready-made services.** `MongoContainer` standalone, or as a single-node replica set whose primary is elected
   before your first test, so transactions and change streams work. `ClickHouseContainer`, whose default user connects
-  from outside without a password. `ValkeyContainer`.
+  from outside without a password. `ValkeyContainer`, `OpenSearchContainer` and `SurrealContainer`.
 * **Any image.** `ContainerSpec` names the image, ports, environment, command and when the container counts as ready
   (a log line, an HTTP status, a command that succeeds, or open ports). `ContainerService` turns it into a service
   that is shared like the others.
 * **Services that are already running.** `orExternal("MONGO_URI")` uses the address in that variable when it is set,
   and starts a container when it is not. One test suite then runs on a laptop with Docker and in a CI job that
   provides its own databases.
-* **Four runtimes and four test frameworks, each its own module.** The core depends on neither.
+* **Five runtimes and four test frameworks, each its own module.** The core depends on neither.
 
 ## Modules
 
 | module | what it adds | depends on |
 | --- | --- | --- |
 | `testkit4s-core` | `Service`, `Lifetime`, `Lease`, the shared registry, `orExternal` | nothing |
-| `testkit4s-testcontainers` | `MongoContainer`, `ClickHouseContainer`, `ValkeyContainer`, `ContainerSpec` | `testcontainers` 2 |
+| `testkit4s-testcontainers` | `MongoContainer`, `ClickHouseContainer`, `ValkeyContainer`, `OpenSearchContainer`, `SurrealContainer`, `ContainerSpec` | `testcontainers` 2 |
 | `testkit4s-cats` | `service.resource[F]()`: a `Resource[F, A]` | `cats-effect-kernel` 3 |
 | `testkit4s-zio` | `service.scoped()` and `service.layer()` | `zio` 2 |
 | `testkit4s-kyo` | `service.scoped()`: `A < (Scope & Sync & Abort[ServiceUnavailable])` | `kyo-core` 1.0 |
 | `testkit4s-rapid` | `service.use()(f)` and `service.lease()` | `rapid-core` 2 |
+| `testkit4s-ox` | `service.scoped()` and `service.lease()` inside a scope | `ox` 1.1 |
 | `testkit4s-scalatest` | `ServiceSuite`: services held from `beforeAll` to `afterAll` | `scalatest` 3.2 |
 | `testkit4s-munit` | `ServiceFixture`: a suite-local fixture | `munit` 1 |
 | `testkit4s-weaver` | `ServiceIOSuite[A]`: the service as the suite's shared resource | `weaver-cats` |
@@ -97,8 +100,8 @@ libraryDependencies ++= Seq(
 Test / fork := true
 ```
 
-Fork the tests. Services on `Lifetime.Run` stop when their JVM exits. Without a fork that JVM is sbt itself, and every
-`test` in one sbt session starts containers of its own that stay until you leave sbt.
+Fork the tests. Services on `Lifetime.Run` stop when their JVM exits. Without a fork that JVM is sbt itself, and the
+containers of a run stay until the next run starts or you leave sbt.
 
 ## Quick start
 
@@ -142,6 +145,9 @@ The container's last lines:
 A container that exits is reported as soon as it exits, not when its startup timeout ends. One that stays up and
 never gets ready fails when the timeout ends, with what it waited for and its last lines. Without Docker, the message says
 to start Docker or set `DOCKER_HOST`.
+
+A container that dies later, in the middle of the run, is started again for the next suite that asks, and its exit
+code and last lines go to the error stream.
 
 | framework | a suite whose service cannot start |
 | --- | --- |
@@ -223,10 +229,11 @@ import testkit4s.runtime.cats.resource       // ValkeyContainer.default.resource
 import testkit4s.runtime.zio.{layer, scoped} // MongoContainer.default.layer(), ZIO.scoped(MongoContainer.default.scoped())
 import testkit4s.runtime.kyo.scoped          // Scope.run(ClickHouseContainer.default.scoped().map(clickHouse => ...))
 import testkit4s.runtime.rapid.use           // MongoContainer.default.use()(mongo => Task(...))
+import testkit4s.runtime.ox.scoped           // supervised { val mongo = MongoContainer.default.scoped(); ... }
 ```
 
 A failure to start arrives as `ServiceUnavailable`: as an error raised in `F` on `cats-effect`, in the typed error
-channel on `ZIO`, as `Abort[ServiceUnavailable]` on `Kyo`, and as a failed `Task` on `rapid`.
+channel on `ZIO`, as `Abort[ServiceUnavailable]` on `Kyo`, as a failed `Task` on `rapid`, and thrown on `ox`.
 
 ## Lifetimes and sharing
 
@@ -242,10 +249,12 @@ Once any holder asks for `Lifetime.Run`, the service stays for the run.
 Services on `Lifetime.Run` are also removed by Testcontainers' own cleanup container if the JVM is killed.
 
 Suites that share a container share its data. Give each suite a database, a collection, a table or a key prefix of
-its own, as you would against a shared staging server. `service.map(f)` gives another view of the same container:
-`ClickHouseContainer.default.map(_.httpUrl)` starts nothing new. `f` runs every time the service is acquired, so keep
-it to a projection or a cheap client. [Lifetimes and sharing](docs/sharing.md) explains what makes two services the
-same.
+its own, as you would against a shared staging server: `Names.unique("orders")` makes such a name. A suite that needs
+a server to itself asks for `MongoContainer.default.instance("migrations")`.
+
+`service.map(f)` gives another view of the same container: `ClickHouseContainer.default.map(_.httpUrl)` starts nothing
+new. `f` runs every time the service is acquired, so keep it to a projection or a cheap client.
+[Lifetimes and sharing](docs/sharing.md) explains what makes two services the same.
 
 ## A service that is already running
 
@@ -269,7 +278,7 @@ val ordersDb =
     image = "postgres:18-alpine",
     ports = List(5432),
     env = Map("POSTGRES_PASSWORD" -> "orders"),
-    readiness = Readiness.LogLine(".*database system is ready to accept connections.*", times = 2),
+    readiness = Readiness.LogLine("database system is ready to accept connections", times = 2),
   )) { container =>
     s"jdbc:postgresql://${container.host}:${container.port(5432)}/postgres"
   }
@@ -278,7 +287,8 @@ val ordersDb =
 The function receives the started container. It can run commands in it (`container.exec(...)`) before handing over
 the value. If it throws, the container is stopped and the suite fails with the reason. Define such a service once, in
 an object the suites share: two definitions with the same name and `ContainerSpec` are one container, whatever their
-functions return. [Your own container](docs/containers.md) covers every option.
+functions return. [Your own container](docs/containers.md) covers every option, and how to reach a Testcontainers
+setting that `ContainerSpec` does not have.
 
 ## Docker
 
@@ -291,11 +301,11 @@ too, or point the suites at services started there with `orExternal`.
 | Guide | Read it when you want to |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | add the modules and write the first suite |
-| [MongoDB, ClickHouse and Valkey](docs/services.md) | know what each ready-made service starts and hands over |
+| [Ready-made services](docs/services.md) | know what `MongoDB`, `ClickHouse`, `Valkey`, `OpenSearch` and `SurrealDB` start and hand over |
 | [Your own container](docs/containers.md) | describe any image, and say when it is ready |
 | [Lifetimes and sharing](docs/sharing.md) | know when a container starts and stops, and which suites share it |
 | [Test frameworks](docs/frameworks.md) | use `scalatest`, `munit`, `weaver` or `zio-test`, with one service or several |
-| [Runtimes](docs/runtimes.md) | use a service from `cats-effect`, `ZIO`, `Kyo` or `rapid` code |
+| [Runtimes](docs/runtimes.md) | use a service from `cats-effect`, `ZIO`, `Kyo`, `rapid` or `ox` code |
 | [Coming from testcontainers-scala](docs/coming-from-testcontainers-scala.md) | move suites one at a time, or share a `testcontainers-scala` container |
 | [Failures](docs/failures.md) | read a failure and know how each framework reports it |
 | [CI and running services](docs/ci.md) | run the same suites where the databases already run, or where Docker is elsewhere |
@@ -305,16 +315,19 @@ release.
 
 ## Requirements
 
-`Scala 3.9` or newer and Docker. The artifacts run on `Java 17` or newer, except `testkit4s-rapid`, which needs
-`Java 21` because `rapid` does, and `testkit4s-kyo`, which needs `Java 25` because `Kyo` does.
+`Scala 3.9` or newer and Docker. The artifacts run on `Java 17` or newer, except `testkit4s-rapid` and
+`testkit4s-ox`, which need `Java 21` because `rapid` and `ox` do, and `testkit4s-kyo`, which needs `Java 25` because
+`Kyo` does.
 
 ## Limitations
 
 * **Containers only start through Testcontainers.** There is no Docker Compose and no Kubernetes.
 * **One JVM, one registry.** Suites share a service inside one test JVM. With `Test / fork := true` that is one
   container per subproject, not one per build.
-* **Three ready-made services.** Everything else is a `ContainerSpec` of a few lines, like the `postgres` above.
+* **Five ready-made services.** Everything else is a `ContainerSpec` of a few lines, like the `postgres` above.
 * **No data isolation.** Suites that share a container see each other's data unless they keep to names of their own.
+* **A container is not kept between runs.** Every run starts its containers. For a quick loop on a laptop, start the
+  services once yourself and point the suites at them with `orExternal`.
 
 ## How it compares
 
@@ -326,8 +339,8 @@ documentation as of December 2026.
 | --- | --- | --- | --- |
 | **One container for every suite of a run** | built in: a registry per test JVM | a container lives for one suite or one test; its guide describes no sharing between suites | the singleton pattern: a static field in a base class, with "no special support" |
 | **Test frameworks** | `scalatest`, `munit`, `weaver`, `zio-test` | `ScalaTest`, `MUnit` | `JUnit` and `Spock`; from Scala, your own `beforeAll` |
-| **Effect runtimes** | `cats-effect`, `ZIO`, `Kyo`, `rapid` | none in its guide; [`testcontainers-for-zio`](https://github.com/scottweaver/testcontainers-for-zio) adds layers for five containers | none |
-| **Ready-made containers** | `MongoDB`, `ClickHouse`, `Valkey` | many more, among them `MongoDB`, `ClickHouse`, `Redis`, `PostgreSQL` and `Kafka` | the Java modules |
+| **Effect runtimes** | `cats-effect`, `ZIO`, `Kyo`, `rapid`, `ox` | none in its guide; [`testcontainers-for-zio`](https://github.com/scottweaver/testcontainers-for-zio) adds layers for five containers | none |
+| **Ready-made containers** | `MongoDB`, `ClickHouse`, `Valkey`, `OpenSearch`, `SurrealDB` | many more, among them `MongoDB`, `ClickHouse`, `Redis`, `PostgreSQL` and `Kafka` | the Java modules |
 | **A service that already runs** | `orExternal` | yours to write | yours to write |
 | **A container that did not start** | the reason and the container's last lines in the failure | Testcontainers' exception | Testcontainers' exception; the container's output goes to the log |
 

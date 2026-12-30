@@ -171,7 +171,7 @@ Put it in an object that the suites share. [Your own container](containers.md) c
 ### A new container for a test
 
 `testkit4s` has no trait like `TestContainerForEach`. A test that needs a server nobody has touched takes a lease on
-one, under a name that no other suite uses:
+an instance that no other suite asks for:
 
 <table>
 <tr><th width="50%">testcontainers-scala</th><th width="50%">testkit4s</th></tr>
@@ -194,12 +194,8 @@ final class EmptySpec
 </td><td valign="top">
 
 ```scala testkit4s
-val emptyMongo = ContainerService(
-  "mongo for one test",
-  MongoContainer.default.spec,
-) { mongo =>
-  s"mongodb://${mongo.host}:${mongo.port(27017)}"
-}
+val emptyMongo =
+  MongoContainer.default.instance("one test")
 
 final class EmptySpec extends AnyFunSuite:
 
@@ -207,7 +203,7 @@ final class EmptySpec extends AnyFunSuite:
     val mongo =
       Services.acquire(emptyMongo, Lifetime.Suite)
 
-    try assert(Orders(mongo.value).count == 0)
+    try assert(Orders(mongo.value.uri).count == 0)
     finally mongo.close()
   }
 ```
@@ -224,15 +220,16 @@ Stay with `testcontainers-scala` when:
 
 * **Few suites use containers.** Sharing saves little when there are two of them. If a `lazy val` in an object
   already starts your container once per JVM, you have the main thing this page is about.
-* **You need Docker Compose, or containers that talk to each other.** `ContainerSpec` has no networks and no Compose.
-  It also has no volumes, no files copied into the container, and no image built from a `Dockerfile`.
+* **You need Docker Compose, or containers that talk to each other.** `ContainerSpec` has no networks, no Compose
+  and no image built from a `Dockerfile`. A volume or a file copied into the container is one line of
+  [Testcontainers' own settings](containers.md#what-containerspec-has-no-word-for).
 * **You use `specs2` or the Selenium module.** `testkit4s` has modules for `scalatest`, `munit`, `weaver` and
   `zio-test`.
 * **You build for Scala 2, or for Scala 3 before 3.9.** `testcontainers-scala` is published for 2.12, 2.13 and 3.
   `testkit4s` needs Scala 3.9 and Java 17.
 * **Every test really needs a server of its own**, for example because it changes server settings or restarts it.
 
-`testcontainers-scala` also has about forty modules, against three ready services here. That alone is no reason to
+`testcontainers-scala` also has about forty modules, against five ready services here. That alone is no reason to
 stay, because [its modules can be shared](#keeping-a-testcontainers-scala-module).
 
 ## Both in one build
@@ -251,8 +248,8 @@ Test / fork := true
 * **Move to `testcontainers-scala` 0.44 first.** It is the first line on Testcontainers for Java 2, which `testkit4s`
   uses too. With 0.43 or older the build would mix modules made for version 1 with a core of version 2. The project's
   own upgrade guide lists what changed.
-* **Fork the tests.** A `testkit4s` container runs until its JVM exits. Without a fork that JVM is sbt, and every
-  `test` in one session leaves its containers behind.
+* **Fork the tests.** A `testkit4s` container runs until its JVM exits. Without a fork that JVM is sbt, and the
+  containers of a run stay until the next run or the end of the session.
 
 One suite can use both while it moves:
 
@@ -304,7 +301,7 @@ object TestServices:
     shared("postgres", PostgreSQLContainer.Def(DockerImageName.parse("postgres:18-alpine")))
 
   private def shared(name: String, definition: ContainerDef): Service[definition.Container] =
-    Service(name, name) {
+    Service(name) {
       val container = definition.start()
       Running(container)(container.stop())
     }
@@ -322,7 +319,7 @@ final class InvoicesSpec extends AnyFunSuite, ServiceSuite:
   }
 ```
 
-* The second argument of `Service` is the key. Two services with one key are one container, even if their definitions
+* The name of a `Service` is its key. Two services with one name are one container, even if their definitions
   differ. Use a new name for each definition.
 * The same wrapper takes a `DockerComposeContainer.Def`. For containers on a common network, start them all in one
   `Service` and stop them all in its `Running`.
@@ -341,7 +338,7 @@ final class InvoicesSpec extends AnyFunSuite, ServiceSuite:
 | `beforeContainersStop`, `beforeStop` | `afterAll` before `super.afterAll()` |
 | `GenericContainer.Def(image, exposedPorts, env, command)` | `ContainerSpec(image, ports, env, command)` |
 | `Wait.forListeningPort()`, the default | `Readiness.Ports`, the default |
-| `Wait.forLogMessage(regex, times)` | `Readiness.LogLine(regex, times)`, with the same pattern |
+| `Wait.forLogMessage(regex, times)` | `Readiness.LogLine(regex, times)`, with the same pattern or without its `.*` |
 | `Wait.forHttp(path).forPort(port).forStatusCode(status)` | `Readiness.Http(port, path, status)` |
 | `Wait.forSuccessfulCommand(command)` | `Readiness.Command(command)` |
 | `container.host`, `container.mappedPort(5432)` | `container.host`, `container.port(5432)` |
@@ -350,8 +347,8 @@ final class InvoicesSpec extends AnyFunSuite, ServiceSuite:
 | `MongoDBContainer.Def(image)`, `replicaSetUrl` | `MongoContainer.default.withImage(image)`, `uri` |
 | `MongoDBContainer(image).configure(_.withReplicaSet())` | `MongoContainer.singleNodeReplicaSet` |
 | `ClickHouseContainer.Def()` | `ClickHouseContainer.default` |
-| `RedisContainer.Def()`, `redisUri` | `ValkeyContainer.default`, `uri` |
-| labels, volumes, tmpfs, pull policy, `Wait.forHealthcheck()` | [keep the module](#keeping-a-testcontainers-scala-module) |
+| `RedisContainer.Def()`, `redisUri` | `ValkeyContainer.default.withImage("redis:8.2.3-alpine")`, `uri` |
+| labels, volumes, tmpfs, pull policy, `Wait.forHealthcheck()` | [the third argument of `ContainerService`](containers.md#what-containerspec-has-no-word-for) |
 
 In `testkit4s` the last four container calls are on the `StartedContainer` that the function of a `ContainerService`
 gets. A suite sees only what that function returns.
@@ -364,7 +361,8 @@ All of this compiles, and acts in another way than before.
   insert with a fixed id fails, and `CREATE TABLE orders` in a suite's setup ends with
   `relation "orders" already exists`.
 * **`Lifetime.Suite` does not mean a container of your own.** It means that the container may stop when nobody holds
-  it. While another suite holds the same service, both use one. For your own, use another name, as `emptyMongo` above.
+  it. While another suite holds the same service, both use one. For your own, ask for an `instance`, as `emptyMongo`
+  above.
 * **A `beforeAll` has to call `super.beforeAll()`.** `ServiceSuite` starts its services there. In
   `testcontainers-scala` for `scalatest` the containers start outside `beforeAll`, so a missing call goes unnoticed.
 * **A failed start is remembered.** `testcontainers-scala` tries the container again for every suite. `testkit4s`

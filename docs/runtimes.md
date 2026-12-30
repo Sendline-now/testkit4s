@@ -9,6 +9,8 @@ Acquiring a service from your own effect code. A test framework module is not ne
 * [ZIO](#zio)
 * [Kyo](#kyo)
 * [rapid](#rapid)
+* [ox](#ox)
+* [A timeout around a start](#a-timeout-around-a-start)
 * [Without a runtime](#without-a-runtime)
 
 ## When you need a runtime module
@@ -23,6 +25,7 @@ the client, the repositories and the application around it.
 | `testkit4s-zio` | `testkit4s.runtime.zio.*` | `scoped()`: `ZIO[Scope, ServiceUnavailable, A]` and `layer()`: `ZLayer[Any, ServiceUnavailable, A]` |
 | `testkit4s-kyo` | `testkit4s.runtime.kyo.*` | `scoped()`: `A < (Scope & Sync & Abort[ServiceUnavailable])` |
 | `testkit4s-rapid` | `testkit4s.runtime.rapid.*` | `use()(f)`: `Task[B]` and `lease()`: `Task[Lease[A]]` |
+| `testkit4s-ox` | `testkit4s.runtime.ox.*` | `scoped()`: `A` and `lease()`: `Lease[A]`, both inside a scope |
 
 Every method takes the lifetime first, `Lifetime.Run` by default. Starting a container blocks a thread for seconds.
 Each module runs it where its runtime runs blocking work.
@@ -90,6 +93,38 @@ val uri: Task[String] = MongoContainer.default.use()(mongo => Task(mongo.uri))
 
 `use` releases the service when the task that `f` returns has finished, also when it failed. `testkit4s-rapid` needs
 `Java 21`, as `rapid` does.
+
+## ox
+
+```scala
+import ox.supervised
+
+import testkit4s.runtime.ox.scoped
+import testkit4s.testcontainers.MongoContainer
+
+val uri: String =
+  supervised {
+    val mongo = MongoContainer.default.scoped()
+    mongo.uri
+  }
+```
+
+`scoped` needs an `Ox` scope, returns the running service, and gives it back when the scope ends, also when the scope
+fails or is canceled. `lease` returns the `Lease` for code that lets go before the scope ends. `testkit4s-ox` needs
+`Java 21`, as `ox` does.
+
+## A timeout around a start
+
+Starting a container takes seconds, and a test's time limit can end in the middle of it.
+
+| runtime | a timeout that ends while the service starts |
+| --- | --- |
+| `cats-effect`, `ZIO` | waits until the start has ended, then lets go of the service |
+| `Kyo`, `rapid`, `ox` | interrupts the start, and the container that was starting is removed |
+
+On `cats-effect` and `ZIO` acquiring a resource cannot be canceled, so the timeout returns late, by up to the
+service's startup timeout. With `Lifetime.Run` the container that finished starting stays for the next suite. On the
+other three the next suite that asks starts the service again. In both cases nothing stays held.
 
 ## Without a runtime
 

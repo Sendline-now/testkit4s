@@ -9,7 +9,7 @@ Start with [Getting started](getting-started.md). The other guides can be read i
 | Guide | Read it when you want to |
 | --- | --- |
 | [Getting started](getting-started.md) | add the modules and write the first suite |
-| [MongoDB, ClickHouse and Valkey](services.md) | know what each ready-made service starts and hands over |
+| [Ready-made services](services.md) | know what `MongoDB`, `ClickHouse`, `Valkey`, `OpenSearch` and `SurrealDB` start and hand over |
 | [Your own container](containers.md) | describe any image, and say when it is ready |
 | [Coming from testcontainers-scala](coming-from-testcontainers-scala.md) | move suites one at a time, or share a `testcontainers-scala` container |
 
@@ -26,7 +26,7 @@ Start with [Getting started](getting-started.md). The other guides can be read i
 | Guide | Read it when you want to |
 | --- | --- |
 | [Test frameworks](frameworks.md) | use `scalatest`, `munit`, `weaver` or `zio-test`, with one service or several |
-| [Runtimes](runtimes.md) | use a service from `cats-effect`, `ZIO`, `Kyo` or `rapid` code |
+| [Runtimes](runtimes.md) | use a service from `cats-effect`, `ZIO`, `Kyo`, `rapid` or `ox` code |
 
 ## Other documents
 

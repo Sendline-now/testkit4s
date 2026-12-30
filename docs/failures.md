@@ -8,7 +8,8 @@ What a service that cannot start looks like, and how each test framework reports
 * [Reading the message](#reading-the-message)
 * [How each framework reports it](#how-each-framework-reports-it)
 * [Catching it in your own code](#catching-it-in-your-own-code)
-* [A value read too early](#a-value-read-too-early)
+* [A start that is interrupted](#a-start-that-is-interrupted)
+* [A value read too early or too late](#a-value-read-too-early-or-too-late)
 
 ## Never a skip
 
@@ -25,6 +26,13 @@ Every failure to start is a `ServiceUnavailable`. Its message is `<service> is u
 
 ```text
 mongo is unavailable: Docker is not reachable; start it, or set DOCKER_HOST to the address it listens on
+```
+
+**Docker is there, and Testcontainers cannot use it.** The reason is what Testcontainers failed with, here its own
+cleanup container that could not be pulled.
+
+```text
+mongo is unavailable: Testcontainers could not use Docker: Status 404: {"message":"pull access denied for mirror.internal/ryuk, repository does not exist or may require 'docker login'"}
 ```
 
 **The image cannot be pulled.** The reason is the registry's answer.
@@ -48,7 +56,7 @@ The container's last lines:
 service got. A pattern that the service never logs is the common cause.
 
 ```text
-cache is unavailable: valkey/valkey:8.1.13-alpine did not start: Timed out waiting for log output matching '.*Ready to accept connection\..*'
+cache is unavailable: valkey/valkey:8.1.13-alpine did not start: no line of its log matched 'Ready to accept connection\.' within 1 minute
 The container's last lines:
   7:M 19 Dec 2026 14:18:09.063 * Running mode=standalone, port=6379.
   7:M 19 Dec 2026 14:18:09.063 * Server initialized
@@ -58,8 +66,8 @@ The container's last lines:
 At most the last 20 lines are shown. A container that logged nothing says so.
 
 **The service's own setup failed.** `MongoContainer.singleNodeReplicaSet` reports `rs.initiate failed: ...` or
-`no primary was elected within 2 minutes`. An exception from the function of a `ContainerService` reaches the suite
-as it was thrown.
+`no primary was elected within 2 minutes`. What the function of a `ContainerService` throws is the reason, as
+[Your own container](containers.md#preparing-the-value) says.
 
 **An address from the environment cannot be read.**
 
@@ -83,9 +91,21 @@ same service fails at once, with the reason of the first:
 mongo is unavailable: it failed to start earlier in this run: mongo:8.22 did not start: Status 404: {"message":"failed to resolve reference \"docker.io/library/mongo:8.22\": docker.io/library/mongo:8.22: not found"}
 ```
 
+**The run is ending.** A suite that asks while the JVM exits gets no service, because nothing would stop it. A
+suite whose service was stopped under it while it was starting, by the exit or by `Services.stopAll()`, fails the
+same way:
+
+```text
+mongo is unavailable: the JVM is exiting, and nothing would stop a service that starts now
+mongo is unavailable: it was stopped while it was starting
+```
+
 The exception that Testcontainers threw is the cause of the `ServiceUnavailable`, with its whole chain, also when
 the message carries the `orExternal` hint or comes from an earlier failure. A container that failed to start is
 removed. Nothing is left running.
+
+A container that started and died later is not a failure to start.
+[Lifetimes and sharing](sharing.md#a-service-that-died) says what happens then.
 
 ## How each framework reports it
 
@@ -127,7 +147,8 @@ object OrdersSpec extends ZIOSpecDefault:
 The container is shared either way. The registry does that, not the layer.
 
 In `ServiceSuite`, services start in the order they were declared. When one fails, the ones before it are released
-before the suite aborts.
+before the suite aborts. When one cannot be stopped at the end, the others are still released, and the suite fails
+with the first failure.
 
 ## Catching it in your own code
 
@@ -139,10 +160,21 @@ In the runtime modules the failure arrives where that runtime keeps errors:
 | `ZIO` | the typed error of `ZIO[Scope, ServiceUnavailable, A]` |
 | `Kyo` | `Abort[ServiceUnavailable]` |
 | `rapid` | a failed `Task` |
+| `ox` | thrown where `scoped` or `lease` is called |
 
 Catch it to add context. Do not catch it to cancel the test.
 
-## A value read too early
+## A start that is interrupted
+
+A thread that is interrupted while it starts a service, or while it waits for another suite's start, gets an
+`InterruptedException`: `mongo was interrupted while it was starting`. The container that was starting is removed.
+An interrupt is not a failed start, so it is not remembered, and the next suite that asks starts the service again.
+
+That is what a time limit does when it interrupts the test's thread, as `ThreadSignaler` does in `scalatest`, and
+what a timeout does on `Kyo`, `rapid` and `ox`. On `cats-effect` and `ZIO` a timeout waits for the start instead.
+[Runtimes](runtimes.md#a-timeout-around-a-start) has the details.
+
+## A value read too early or too late
 
 `ServiceSuite` and `ServiceFixture` start their services in `beforeAll`. Reading one while the suite is being built
 is a mistake in the test, and fails with an `IllegalStateException`:
@@ -153,3 +185,9 @@ mongo is read before the suite started it; read it inside a test, not while the 
 
 Read the value inside a test, or in a `lazy val`. A service from `lazyService` or `ServiceFixture.lazily` follows
 the same rule: it starts on the first read inside a test, not on a read while the suite is built.
+
+A read after the suite has ended, for example from a `Future` that outlived its test, fails too:
+
+```text
+mongo is read after the suite ended and let go of it
+```
