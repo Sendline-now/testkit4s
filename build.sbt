@@ -235,6 +235,7 @@ lazy val it = project
       Dependencies.Rapid.rapidTest         % Test,
       Dependencies.Zio.zioTestSbt          % Test,
     ),
+    libraryDependencies ++= Dependencies.TestcontainersScala.all.map(_ % Test),
   )
   .dependsOn(
     testcontainers,
