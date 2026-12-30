@@ -25,7 +25,12 @@ object ClickHouse:
       case "http"               => ClickHouse(host, ClickHouseContainer.nativePort, port.getOrElse(ClickHouseContainer.httpPort), user, password)
       case _                    => throw IllegalArgumentException(s"$uri is neither a clickhouse:// nor an http:// address")
 
-final case class ClickHouseContainer(image: String = ClickHouseContainer.image, startupTimeout: FiniteDuration = 2.minutes) extends Service[ClickHouse]:
+final case class ClickHouseContainer(
+    image: String = ClickHouseContainer.image,
+    startupTimeout: FiniteDuration = 2.minutes,
+    user: String = ClickHouseContainer.user,
+    password: String = ClickHouseContainer.password,
+) extends Service[ClickHouse]:
 
   def name: String = "clickhouse"
 
@@ -33,11 +38,13 @@ final case class ClickHouseContainer(image: String = ClickHouseContainer.image, 
 
   def withImage(other: String): ClickHouseContainer = copy(image = other)
 
+  def withCredentials(name: String, secret: String): ClickHouseContainer = copy(user = name, password = secret)
+
   def spec: ContainerSpec =
     ContainerSpec(
       image = image,
       ports = List(ClickHouseContainer.nativePort, ClickHouseContainer.httpPort),
-      env = Map("CLICKHOUSE_SKIP_USER_SETUP" -> "1"),
+      env = if openToAll then Map("CLICKHOUSE_SKIP_USER_SETUP" -> "1") else Map("CLICKHOUSE_USER" -> user, "CLICKHOUSE_PASSWORD" -> password),
       readiness = Readiness.Http(ClickHouseContainer.httpPort, "/ping"),
       startupTimeout = startupTimeout,
     )
@@ -48,10 +55,12 @@ final case class ClickHouseContainer(image: String = ClickHouseContainer.image, 
         container.host,
         container.port(ClickHouseContainer.nativePort),
         container.port(ClickHouseContainer.httpPort),
-        ClickHouseContainer.user,
-        ClickHouseContainer.password,
+        user,
+        password,
       )
     }.start()
+
+  private def openToAll: Boolean = user == ClickHouseContainer.user && password == ClickHouseContainer.password
 
 object ClickHouseContainer:
 

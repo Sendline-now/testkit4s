@@ -102,6 +102,14 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
       MongoContainer.singleNodeReplicaSet.name shouldBe "mongo replica set rs0"
     }
 
+    "pass further arguments to mongod, after those of the replica set" in {
+      val testCommands = List("--setParameter", "enableTestCommands=1")
+
+      MongoContainer.default.withArguments(testCommands*).spec.command shouldBe testCommands
+      MongoContainer.singleNodeReplicaSet.withArguments(testCommands*).spec.command shouldBe List("--replSet", "rs0", "--bind_ip_all") ++ testCommands
+      MongoContainer.default.withArguments(testCommands*).key should not be MongoContainer.default.key
+    }
+
     "share a container only between services described the same way" in {
       MongoContainer.default.key shouldBe MongoContainer().key
       MongoContainer.default.key should not be MongoContainer.singleNodeReplicaSet.key
@@ -112,6 +120,14 @@ final class ContainerSpecSpec extends AnyWordSpec, Matchers:
     "skip ClickHouse's user setup, so the default user connects from outside without a password" in {
       ClickHouseContainer.default.spec.env shouldBe Map("CLICKHOUSE_SKIP_USER_SETUP" -> "1")
       ClickHouseContainer.default.spec.readiness shouldBe Readiness.Http(8123, "/ping")
+    }
+
+    "let the image set up ClickHouse's user when the suite asks for a user or a password of its own" in {
+      val secured = ClickHouseContainer.default.withCredentials("default", "test")
+
+      secured.spec.env shouldBe Map("CLICKHOUSE_USER" -> "default", "CLICKHOUSE_PASSWORD" -> "test")
+      ClickHouseContainer.default.withCredentials("reader", "").spec.env shouldBe Map("CLICKHOUSE_USER" -> "reader", "CLICKHOUSE_PASSWORD" -> "")
+      secured.key should not be ClickHouseContainer.default.key
     }
   }
 

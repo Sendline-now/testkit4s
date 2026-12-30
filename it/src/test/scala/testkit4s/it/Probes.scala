@@ -39,8 +39,14 @@ object Probes:
     }
 
   def selectOne(clickHouse: ClickHouse): String =
-    val request = HttpRequest.newBuilder(URI.create(s"${clickHouse.httpUrl}/?query=SELECT%201")).GET().build()
+    val address = URI.create(s"${clickHouse.httpUrl}/?query=SELECT%201")
+    val request = HttpRequest.newBuilder(address).header("X-ClickHouse-User", clickHouse.user).header("X-ClickHouse-Key", clickHouse.password).GET().build()
     HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).body.trim
+
+  def enabledTestCommands(mongo: Mongo): Boolean =
+    Using.resource(MongoClients.create(mongo.uri)) { client =>
+      client.getDatabase("admin").runCommand(Document("getParameter", 1).append("enableTestCommands", 1)).get("enableTestCommands") == true
+    }
 
   def ping(valkey: Valkey): String =
     Using.resource(Socket()) { socket =>
