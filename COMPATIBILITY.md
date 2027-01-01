@@ -122,14 +122,14 @@ runners in CI.
 | module | built against |
 | --- | --- |
 | `testkit4s-cats` | `cats-effect` 3.7.2 |
-| `testkit4s-zio` | `zio` 2.1.28 |
+| `testkit4s-zio` | `zio` 2.2.0 |
 | `testkit4s-kyo` | `kyo` 1.0.0-RC7 |
 | `testkit4s-rapid` | `rapid` 2.10.0 |
 | `testkit4s-ox` | `ox` 1.1.3 |
 | `testkit4s-scalatest` | `scalatest` 3.2.20 |
 | `testkit4s-munit` | `munit` 1.3.7 |
 | `testkit4s-weaver` | `weaver` 0.13.2 |
-| `testkit4s-zio-test` | `zio-test` 2.1.28 |
+| `testkit4s-zio-test` | `zio-test` 2.2.0 |
 
 ## Server images
 
@@ -139,10 +139,10 @@ tag of the same image usually works; pass it with `withImage`.
 | service | default image |
 | --- | --- |
 | `MongoContainer` | `mongo:8.2` |
-| `ClickHouseContainer` | `clickhouse/clickhouse-server:26.8.79.8` |
+| `ClickHouseContainer` | `clickhouse/clickhouse-server:26.8.83.3` |
 | `ValkeyContainer` | `valkey/valkey:8.1.13-alpine` |
 | `OpenSearchContainer` | `opensearchproject/opensearch:3.10.1` |
-| `SurrealContainer` | `surrealdb/surrealdb:v4.0.2` |
+| `SurrealContainer` | `surrealdb/surrealdb:v4.1.6` |
 
 `ValkeyContainer` is also tested with `redis:8.2.3-alpine`.
 

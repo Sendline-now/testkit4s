@@ -19,10 +19,10 @@ What each ready-made service starts, when it counts as ready, and what it hands 
 | --- | --- | --- | --- |
 | `MongoContainer.default` | `mongo:8.2` | the log says `waiting for connections` | `Mongo(uri)` |
 | `MongoContainer.singleNodeReplicaSet` | `mongo:8.2` | the replica set has a writable primary | `Mongo(uri)` |
-| `ClickHouseContainer.default` | `clickhouse/clickhouse-server:26.8.79.8` | `GET /ping` answers 200 | `ClickHouse(host, nativePort, httpPort, user, password)` |
+| `ClickHouseContainer.default` | `clickhouse/clickhouse-server:26.8.83.3` | `GET /ping` answers 200 | `ClickHouse(host, nativePort, httpPort, user, password)` |
 | `ValkeyContainer.default` | `valkey/valkey:8.1.13-alpine` | the log says `Ready to accept connections` | `Valkey(host, port, uri)` |
 | `OpenSearchContainer.default` | `opensearchproject/opensearch:3.10.1` | the cluster is at least yellow | `OpenSearch(url)` |
-| `SurrealContainer.default` | `surrealdb/surrealdb:v4.0.2` | `GET /health` answers 200 | `Surreal(host, port, user, password)` |
+| `SurrealContainer.default` | `surrealdb/surrealdb:v4.1.6` | `GET /health` answers 200 | `Surreal(host, port, user, password)` |
 
 Each default image is pinned to a version, so a run today and a run next month test against the same server.
 

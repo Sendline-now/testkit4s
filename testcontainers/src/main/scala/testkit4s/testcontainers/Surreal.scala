@@ -47,7 +47,7 @@ final case class SurrealContainer(image: String = SurrealContainer.image, startu
 
 object SurrealContainer:
 
-  val image: String    = "surrealdb/surrealdb:v4.0.2"
+  val image: String    = "surrealdb/surrealdb:v4.1.6"
   val port: Int        = 8000
   val user: String     = "root"
   val password: String = "root"
