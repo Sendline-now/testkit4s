@@ -4,6 +4,13 @@
 
 Notable changes per release.
 
+## Unreleased
+
+### Changed
+
+- ZIO 2.2.0.
+- `ClickHouseContainer` starts ClickHouse 26.8.83.3 and `SurrealContainer` SurrealDB 4.1.6.
+
 ## 1.0.0
 
 Not binary compatible with `0.2.x`. Most suites only need to be recompiled:
